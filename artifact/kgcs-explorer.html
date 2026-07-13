@@ -1,0 +1,1380 @@
+<!DOCTYPE html>
+<html lang="ca">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KGCS Explorer</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.5.0/dist/chart.umd.js" integrity="sha384-iU8HYtnGQ8Cy4zl7gbNMOhsDTTKX02BTXptVP/vqAWIaTfM7isw76iyZCsjL2eVi" crossorigin="anonymous"></script>
+<style>
+/* ---------- design tokens (light + dark) ---------- */
+:root {
+  color-scheme: light dark;
+  --bg: #f7f7f5;
+  --panel: #ffffff;
+  --panel2: #f1f1ee;
+  --text: #1a1a1a;
+  --muted: #6b6b6b;
+  --border: #e2e2dd;
+  --grid: rgba(0,0,0,.08);
+  --accent: #7F77DD;
+  --chip-bg: #ececf9;
+  --shadow: 0 1px 3px rgba(0,0,0,.06);
+  /* standards */
+  --cpe: #378ADD; --cve: #E24B4A; --cwe: #D85A30; --capec: #D4537E;
+  --attack: #7F77DD; --d3fend: #1D9E75; --car: #639922; --shield: #888780; --engage: #EF9F27;
+  /* severity */
+  --sev-critical: #a11224; --sev-high: #E24B4A; --sev-medium: #EF9F27; --sev-low: #1D9E75; --sev-none: #9a9a94;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #16161a;
+  --panel: #1f1f25;
+  --panel2: #26262d;
+  --text: #ececec;
+  --muted: #9d9da6;
+  --border: #33333c;
+  --grid: rgba(255,255,255,.09);
+  --chip-bg: #2c2b3d;
+  --shadow: 0 1px 3px rgba(0,0,0,.4);
+}
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--text); font-family: ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif; font-size:14px; }
+button { font: inherit; color: inherit; cursor: pointer; }
+input { font: inherit; }
+
+/* ---------- header ---------- */
+header { display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:12px 16px; border-bottom:1px solid var(--border); background:var(--panel); position:sticky; top:0; z-index:5; }
+header h1 { font-size:17px; margin:0; letter-spacing:.2px; }
+.badge { font-size:11px; padding:3px 9px; border-radius:99px; border:1px solid var(--border); background:var(--panel2); color:var(--muted); white-space:nowrap; }
+.tabs { display:flex; gap:6px; margin-left:auto; flex-wrap:wrap; }
+.tab { border:1px solid var(--border); background:var(--panel2); border-radius:99px; padding:5px 14px; font-size:13px; }
+.tab.active { background:var(--accent); border-color:var(--accent); color:#fff; }
+.theme-switch { position:relative; width:46px; height:24px; display:inline-block; cursor:pointer; flex:none; }
+.theme-switch input { display:none; }
+.theme-switch .track { position:absolute; inset:0; border-radius:99px; background:var(--panel2); border:1px solid var(--border); transition:background .2s; }
+.theme-switch .knob { position:absolute; top:2px; left:3px; width:19px; height:19px; border-radius:50%; background:var(--panel); border:1px solid var(--border); display:flex; align-items:center; justify-content:center; font-size:11px; transition:left .2s; }
+.theme-switch input:checked ~ .knob { left:23px; }
+
+main { padding:14px 16px 40px; max-width:1500px; margin:0 auto; }
+section { display:none; }
+section.active { display:block; }
+.card { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:14px; box-shadow:var(--shadow); }
+h2 { font-size:14px; margin:0 0 10px; color:var(--muted); font-weight:600; text-transform:uppercase; letter-spacing:.5px; }
+.muted { color:var(--muted); }
+.small { font-size:12px; }
+.err { color:var(--cve); font-size:13px; padding:8px 0; }
+.spinner { color:var(--muted); font-size:13px; padding:8px 0; }
+.spinner::before { content:"◌ "; animation: sp 1s linear infinite; display:inline-block; }
+@keyframes sp { to { transform: rotate(360deg); } }
+a.jump { color:var(--accent); cursor:pointer; text-decoration:underline; font-size:12px; }
+
+/* ---------- schema section ---------- */
+.metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin-bottom:12px; }
+.metric { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:10px 14px; }
+.metric .v { font-size:22px; font-weight:700; font-variant-numeric: tabular-nums; }
+.metric .l { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.5px; }
+.schema-wrap { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(300px,1fr); gap:12px; align-items:start; }
+@media (max-width: 980px) { .schema-wrap { grid-template-columns: 1fr; } }
+#schemaCanvas svg { width:100%; height:auto; display:block; }
+.layerbox { cursor:pointer; }
+.layerbox rect { transition: filter .15s; }
+.layerbox:hover rect { filter:brightness(1.08); }
+.layerbox.selected rect.frame { stroke-width:3; }
+.edgeline { cursor:pointer; }
+.edgeline:hover path { stroke-width:3.5; }
+.edgeline.selected path { stroke-width:3.5; }
+.edgeline.selected text { font-weight:700; }
+#lensPanel { min-height:420px; }
+#lensTitle { display:flex; align-items:center; gap:8px; }
+.dot { width:10px; height:10px; border-radius:50%; display:inline-block; flex:none; }
+.heat { display:grid; gap:3px; margin-top:8px; font-variant-numeric:tabular-nums; }
+.heat .hcell { border-radius:5px; padding:7px 4px; text-align:center; font-size:11.5px; color:#fff; min-width:0; overflow:hidden; }
+.heat .hhead { background:none; color:var(--muted); font-size:11px; padding:4px 2px; text-align:center; }
+.heat .hrow { background:none; color:var(--text); font-weight:600; font-size:12px; display:flex; align-items:center; }
+.covrow { display:grid; grid-template-columns:120px 1fr 44px 44px; gap:6px; align-items:center; font-size:12px; margin-bottom:4px; }
+.covbar { height:10px; border-radius:5px; background:var(--panel2); overflow:hidden; display:flex; }
+.covbar i { display:block; height:100%; }
+.toplist { margin:8px 0 0; padding:0; list-style:none; }
+.toplist li { display:flex; gap:8px; align-items:baseline; padding:3.5px 0; border-bottom:1px dashed var(--border); font-size:12.5px; }
+.toplist .n { margin-left:auto; font-variant-numeric:tabular-nums; font-weight:600; white-space:nowrap; }
+.toplist .id { color:var(--muted); font-family:ui-monospace,monospace; font-size:11.5px; white-space:nowrap; }
+.legend { display:flex; flex-wrap:wrap; gap:10px; margin-top:10px; font-size:11.5px; color:var(--muted); }
+.legend span { display:inline-flex; align-items:center; gap:5px; }
+
+/* ---------- search ---------- */
+.searchbar { display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap; }
+.searchbar input { flex:1; min-width:220px; padding:9px 12px; border-radius:8px; border:1px solid var(--border); background:var(--panel); color:var(--text); }
+.btn { border:1px solid var(--border); border-radius:8px; background:var(--panel); padding:8px 16px; }
+.btn.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+.entity-head { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:6px; }
+.entity-head .eid { font-family:ui-monospace,monospace; font-weight:700; font-size:16px; }
+.pill { font-size:11px; padding:2px 9px; border-radius:99px; color:#fff; }
+.kv { display:grid; grid-template-columns:auto 1fr; gap:3px 14px; font-size:12.5px; margin:8px 0; }
+.kv dt { color:var(--muted); } .kv dd { margin:0; overflow-wrap:anywhere; }
+.scorebadges { display:flex; gap:8px; flex-wrap:wrap; margin:8px 0; }
+.scorebadge { border:1px solid var(--border); border-radius:8px; padding:6px 10px; background:var(--panel2); font-size:12px; }
+.scorebadge b { font-size:15px; }
+.neigh h3 { font-size:12px; color:var(--muted); margin:12px 0 4px; text-transform:uppercase; letter-spacing:.4px; }
+.chiplist { display:flex; flex-wrap:wrap; gap:6px; }
+.chiplist .chip { background:var(--chip-bg); border:1px solid var(--border); border-radius:7px; padding:3px 8px; font-size:12px; cursor:pointer; }
+.results li { cursor:pointer; }
+.results li:hover { background:var(--panel2); }
+#aiSummary { border-left:3px solid var(--accent); padding:8px 12px; margin-top:10px; background:var(--panel2); border-radius:0 8px 8px 0; font-size:13px; white-space:pre-wrap; }
+
+/* ---------- chain ---------- */
+.chain-steps { display:flex; flex-wrap:wrap; gap:0; align-items:stretch; margin-top:14px; }
+.step { min-width:150px; flex:1; border:1.5px solid var(--border); border-radius:10px; padding:10px 12px; background:var(--panel); position:relative; margin-right:26px; margin-bottom:10px; }
+.step:last-child { margin-right:0; }
+.step .arrow { position:absolute; right:-22px; top:50%; transform:translateY(-50%); color:var(--muted); font-size:16px; }
+.step h4 { margin:0 0 2px; font-size:12px; text-transform:uppercase; letter-spacing:.4px; }
+.step .cnt { font-size:20px; font-weight:700; font-variant-numeric:tabular-nums; }
+.step .sub { font-size:11px; color:var(--muted); }
+.step.broken { border-color:var(--cve); border-style:dashed; opacity:.95; }
+.step.off { opacity:.38; }
+.step.thin::after { content:"s'aprima"; position:absolute; top:-9px; right:8px; font-size:10px; background:var(--engage); color:#fff; border-radius:6px; padding:1px 6px; }
+.step.broken::after { content:"s'estronca"; position:absolute; top:-9px; right:8px; font-size:10px; background:var(--cve); color:#fff; border-radius:6px; padding:1px 6px; }
+.step details { margin-top:6px; font-size:12px; }
+.step summary { cursor:pointer; color:var(--accent); font-size:11.5px; }
+.step ul { margin:6px 0 0; padding-left:0; list-style:none; max-height:180px; overflow:auto; }
+.step ul li { padding:2px 0; border-bottom:1px dashed var(--border); }
+.defgrid { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:8px; }
+
+/* ---------- rankings ---------- */
+.rank-controls { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-bottom:12px; }
+.rbtn { border:1px solid var(--border); background:var(--panel); border-radius:8px; padding:6px 11px; font-size:12.5px; }
+.rbtn.active { background:var(--accent); border-color:var(--accent); color:#fff; }
+.nctl { margin-left:auto; display:flex; align-items:center; gap:8px; font-size:12.5px; color:var(--muted); }
+.nctl input { width:130px; accent-color: var(--accent); }
+#rankChartWrap { position:relative; height:440px; }
+table.gaps { width:100%; border-collapse:collapse; font-size:12.5px; }
+table.gaps th { text-align:left; color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.4px; padding:6px 8px; border-bottom:1px solid var(--border); }
+table.gaps td { padding:5px 8px; border-bottom:1px dashed var(--border); }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>KGCS Explorer</h1>
+  <span class="badge">kgcs-spec 1.0.0 · kgcs-pipeline</span>
+  <label class="theme-switch" title="Mode clar / fosc">
+    <input type="checkbox" id="themeToggle"><span class="track"></span><span class="knob" id="themeKnob">☀️</span>
+  </label>
+  <nav class="tabs">
+    <button class="tab" data-tab="schema">Esquema</button>
+    <button class="tab" data-tab="search">Cerca</button>
+    <button class="tab" data-tab="chain">Cadena causal</button>
+    <button class="tab" data-tab="rank">Rànquings</button>
+  </nav>
+</header>
+
+<main>
+
+<!-- ============ SCHEMA ============ -->
+<section id="sec-schema">
+  <div class="metrics" id="metrics">
+    <div class="metric"><div class="v" id="mNodes">—</div><div class="l">Nodes</div></div>
+    <div class="metric"><div class="v" id="mRels">—</div><div class="l">Relacions</div></div>
+    <div class="metric"><div class="v" id="mLabels">—</div><div class="l">Etiquetes</div></div>
+    <div class="metric"><div class="v" id="mRelTypes">—</div><div class="l">Tipus de relació</div></div>
+  </div>
+  <div class="schema-wrap">
+    <div class="card">
+      <h2>Esquema de la cadena causal <span class="small" style="text-transform:none">— fes clic a una capa o aresta</span></h2>
+      <div id="schemaCanvas"><div class="spinner">Consultant el graf…</div></div>
+      <div class="legend" id="stdLegend"></div>
+    </div>
+    <div class="card" id="lensPanel">
+      <h2 id="lensTitle"><span>Lent contextual</span></h2>
+      <div id="lensBody"><div class="spinner">Carregant…</div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ SEARCH ============ -->
+<section id="sec-search">
+  <div class="searchbar">
+    <input id="searchInput" placeholder="CVE-2021-44228 · CWE-79 · CAPEC-63 · T1059 · TA0002 · D3-CF · o text lliure…" autocomplete="off">
+    <button class="btn primary" id="searchBtn">Cerca</button>
+  </div>
+  <div id="searchOut" class="card" style="display:none"></div>
+</section>
+
+<!-- ============ CHAIN ============ -->
+<section id="sec-chain">
+  <div class="searchbar">
+    <input id="chainInput" placeholder="Identificador CVE, p. ex. CVE-2021-44228" autocomplete="off">
+    <button class="btn primary" id="chainBtn">Travessa la cadena</button>
+  </div>
+  <div class="muted small">CPE → CVE/CVSS → CWE → CAPEC → ATT&amp;CK → {D3FEND, CAR, SHIELD, ENGAGE} — sense dreceres; cada salt és una consulta parametritzada.</div>
+  <div id="chainOut"></div>
+</section>
+
+<!-- ============ RANKINGS ============ -->
+<section id="sec-rank">
+  <div class="rank-controls" id="rankBtns"></div>
+  <div class="rank-controls">
+    <span class="muted small" id="rankNote"></span>
+    <label class="nctl">N = <b id="nVal">10</b> <input type="range" id="nSlider" min="5" max="25" step="1" value="10"></label>
+  </div>
+  <div class="card">
+    <div id="rankChartWrap"><canvas id="rankCanvas"></canvas></div>
+    <div id="rankTableWrap" style="display:none"></div>
+    <div class="legend" id="rankLegend"></div>
+    <div id="rankStatus"></div>
+  </div>
+</section>
+
+</main>
+
+<script>
+'use strict';
+/* =========================================================
+   KGCS Explorer — Cowork artifact
+   Data source: kgcs-neo4j MCP (read-only, parameterized Cypher).
+   Causal chain preserved: CPE -> CVE/CVSS -> CWE -> CAPEC -> ATT&CK
+   -> {D3FEND, CAR, SHIELD, ENGAGE}. No shortcut edges anywhere.
+   ========================================================= */
+
+const TOOL = 'mcp__kgcs-neo4j__read_neo4j_cypher';
+const fmt = n => Number(n).toLocaleString('ca-ES');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const cssVar = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+
+/* ---------- standards ---------- */
+const STD = {
+  CPE:    { color:'#378ADD', name:'CPE',     labels:['Platform','PlatformConfiguration'] },
+  CVE:    { color:'#E24B4A', name:'CVE',     labels:['Vulnerability','VulnerabilityConfiguration','VulnerabilityConfigurationNode','Reference'] },
+  CVSS:   { color:'#E24B4A', name:'CVSS',    labels:['Score'] },
+  CWE:    { color:'#D85A30', name:'CWE',     labels:['Weakness'] },
+  CAPEC:  { color:'#D4537E', name:'CAPEC',   labels:['AttackPattern'] },
+  ATTACK: { color:'#7F77DD', name:'ATT&CK',  labels:['Technique','SubTechnique','Tactic'] },
+  D3FEND: { color:'#1D9E75', name:'D3FEND',  labels:['DefensiveTechnique'] },
+  CAR:    { color:'#639922', name:'CAR',     labels:['DetectionAnalytic'] },
+  SHIELD: { color:'#888780', name:'SHIELD',  labels:['DeceptionTechnique'] },
+  ENGAGE: { color:'#EF9F27', name:'ENGAGE',  labels:['EngagementConcept'] },
+};
+const SEV = { CRITICAL:'--sev-critical', HIGH:'--sev-high', MEDIUM:'--sev-medium', LOW:'--sev-low', NONE:'--sev-none' };
+
+/* ---------- MCP access (parameterized, read-only) ---------- */
+const qcache = new Map();
+async function cypher(query, params = {}) {
+  const key = query + '::' + JSON.stringify(params);
+  if (qcache.has(key)) return qcache.get(key);
+  const r = await window.cowork.callMcpTool(TOOL, { query, params });
+  if (r.isError) {
+    const msg = (Array.isArray(r.content) && r.content[0] && r.content[0].text) ? r.content[0].text : 'Error MCP';
+    throw new Error(msg.slice(0, 400));
+  }
+  const rows = r.structuredContent ?? JSON.parse(r.content[0].text);
+  qcache.set(key, rows);
+  return rows;
+}
+
+/* ---------- Cypher templates (ALL parameterized; validated in chat 2026-07-12) ---------- */
+const Q = {
+  labelCounts: `MATCH (n) WITH labels(n) AS ls UNWIND ls AS label RETURN label, count(*) AS nodes ORDER BY nodes DESC`,
+  relCounts: `MATCH ()-[r]->() RETURN type(r) AS relType, count(*) AS rels ORDER BY rels DESC`,
+
+  cveCard: `MATCH (v:Vulnerability {cveId: $id})
+OPTIONAL MATCH (v)-[:HAS_SCORE]->(s:Score)
+OPTIONAL MATCH (v)-[:CAUSED_BY]->(w:Weakness)
+OPTIONAL MATCH (v)-[:AFFECTS]->(pc:PlatformConfiguration)
+RETURN v.cveId AS cveId, v.published AS published, v.lastModified AS lastModified, v.source AS source,
+ collect(DISTINCT {version: s.version, baseScore: s.baseScore, baseSeverity: s.baseSeverity, vectorString: s.vectorString}) AS scores,
+ collect(DISTINCT {id: w.cweId, name: w.name}) AS weaknesses,
+ count(DISTINCT pc) AS affectedConfigs`,
+
+  cweCard: `MATCH (w:Weakness {cweId: $id})
+OPTIONAL MATCH (v:Vulnerability)-[:CAUSED_BY]->(w)
+OPTIONAL MATCH (w)-[:DEMONSTRATED_BY]->(ap:AttackPattern)
+RETURN w.cweId AS cweId, w.name AS name, w.abstraction AS abstraction,
+ count(DISTINCT v) AS cveCount,
+ collect(DISTINCT {id: ap.capecId, name: ap.name})[0..20] AS attackPatterns`,
+
+  capecCard: `MATCH (ap:AttackPattern {capecId: $id})
+OPTIONAL MATCH (w:Weakness)-[:DEMONSTRATED_BY]->(ap)
+OPTIONAL MATCH (ap)-[:IMPLEMENTS]->(t:Technique)
+OPTIONAL MATCH (ap)-[:CHILD_OF]->(p:AttackPattern)
+RETURN ap.capecId AS capecId, ap.name AS name, ap.status AS status,
+ collect(DISTINCT {id: w.cweId, name: w.name})[0..20] AS weaknesses,
+ collect(DISTINCT {id: t.attackId, name: t.name}) AS techniques,
+ collect(DISTINCT {id: p.capecId, name: p.name}) AS parents`,
+
+  techCard: `MATCH (t) WHERE (t:Technique OR t:SubTechnique) AND t.attackId = $id
+OPTIONAL MATCH (t)-[:PART_OF]->(ta:Tactic)
+OPTIONAL MATCH (t)-[:SUBTECHNIQUE_OF]->(pt:Technique)
+OPTIONAL MATCH (st:SubTechnique)-[:SUBTECHNIQUE_OF]->(t)
+OPTIONAL MATCH (ap:AttackPattern)-[:IMPLEMENTS]->(t)
+OPTIONAL MATCH (t)-[:MITIGATED_BY]->(d:DefensiveTechnique)
+OPTIONAL MATCH (t)-[:DETECTED_BY]->(da:DetectionAnalytic)
+OPTIONAL MATCH (t)-[:COUNTERED_BY]->(dt:DeceptionTechnique)
+OPTIONAL MATCH (ec:EngagementConcept)-[:DISRUPTS]->(t)
+RETURN t.attackId AS attackId, t.name AS name, labels(t)[0] AS kind, t.domains AS domains,
+ collect(DISTINCT {id: ta.attackId, name: ta.name}) AS tactics,
+ collect(DISTINCT {id: pt.attackId, name: pt.name}) AS parentTech,
+ collect(DISTINCT {id: st.attackId, name: st.name})[0..20] AS subtechniques,
+ collect(DISTINCT {id: ap.capecId, name: ap.name})[0..20] AS capecIn,
+ collect(DISTINCT {id: d.d3fendId, name: d.name})[0..20] AS mitigations,
+ collect(DISTINCT {id: da.analyticId, name: da.title})[0..20] AS detections,
+ collect(DISTINCT {id: dt.techniqueId, name: dt.name})[0..20] AS deceptions,
+ collect(DISTINCT {id: ec.activityId, name: ec.name})[0..20] AS engagements`,
+
+  tacticCard: `MATCH (ta:Tactic {attackId: $id})
+OPTIONAL MATCH (t:Technique)-[:PART_OF]->(ta)
+RETURN ta.attackId AS attackId, ta.name AS name, ta.phaseName AS phaseName, ta.domains AS domains,
+ count(DISTINCT t) AS techniqueCount,
+ collect(DISTINCT {id: t.attackId, name: t.name})[0..25] AS techniques`,
+
+  d3fendCard: `MATCH (d:DefensiveTechnique {d3fendId: $id})
+OPTIONAL MATCH (t)-[:MITIGATED_BY]->(d) WHERE t:Technique OR t:SubTechnique
+RETURN d.d3fendId AS id, d.name AS name, d.fragment AS fragment,
+ count(DISTINCT t) AS techniqueCount,
+ collect(DISTINCT {id: t.attackId, name: t.name})[0..25] AS techniques`,
+
+  carCard: `MATCH (da:DetectionAnalytic {analyticId: $id})
+OPTIONAL MATCH (t)-[:DETECTED_BY]->(da) WHERE t:Technique OR t:SubTechnique
+RETURN da.analyticId AS id, da.title AS name, da.platform AS platform, da.description AS description,
+ count(DISTINCT t) AS techniqueCount,
+ collect(DISTINCT {id: t.attackId, name: t.name})[0..25] AS techniques`,
+
+  shieldCard: `MATCH (dt:DeceptionTechnique {techniqueId: $id})
+OPTIONAL MATCH (t:Technique)-[:COUNTERED_BY]->(dt)
+RETURN dt.techniqueId AS id, dt.name AS name, dt.description AS description,
+ count(DISTINCT t) AS techniqueCount,
+ collect(DISTINCT {id: t.attackId, name: t.name})[0..25] AS techniques`,
+
+  engageCard: `MATCH (ec:EngagementConcept {activityId: $id})
+OPTIONAL MATCH (ec)-[:DISRUPTS]->(t:Technique)
+RETURN ec.activityId AS id, ec.name AS name, ec.description AS description,
+ count(DISTINCT t) AS techniqueCount,
+ collect(DISTINCT {id: t.attackId, name: t.name})[0..25] AS techniques`,
+
+  nameSearch: `MATCH (n) WHERE (n:Weakness OR n:AttackPattern OR n:Technique OR n:SubTechnique OR n:Tactic OR n:DefensiveTechnique OR n:DetectionAnalytic OR n:DeceptionTechnique OR n:EngagementConcept)
+AND toLower(coalesce(n.name, n.title, '')) CONTAINS toLower($q)
+RETURN labels(n)[0] AS kind,
+ coalesce(n.cweId, n.capecId, n.attackId, n.d3fendId, n.analyticId, n.techniqueId, n.activityId) AS id,
+ coalesce(n.name, n.title) AS name
+LIMIT 25`,
+
+  /* chain hops — one query per hop, chain order, no shortcuts */
+  chainCwe: `MATCH (v:Vulnerability {cveId: $id})-[:CAUSED_BY]->(w:Weakness)
+RETURN w.cweId AS id, w.name AS name ORDER BY w.cweId`,
+  chainCapec: `MATCH (w:Weakness) WHERE w.cweId IN $cweIds
+MATCH (w)-[:DEMONSTRATED_BY]->(ap:AttackPattern)
+RETURN DISTINCT ap.capecId AS id, ap.name AS name ORDER BY id`,
+  chainTech: `MATCH (ap:AttackPattern) WHERE ap.capecId IN $capecIds
+MATCH (ap)-[:IMPLEMENTS]->(t:Technique)
+RETURN DISTINCT t.attackId AS id, t.name AS name ORDER BY id`,
+  chainSubs: `MATCH (t:Technique) WHERE t.attackId IN $ids
+OPTIONAL MATCH (st:SubTechnique)-[:SUBTECHNIQUE_OF]->(t)
+RETURN count(DISTINCT st) AS subs`,
+  chainDefense: `MATCH (t:Technique) WHERE t.attackId IN $ids
+OPTIONAL MATCH (st:SubTechnique)-[:SUBTECHNIQUE_OF]->(t)
+WITH collect(DISTINCT t) + collect(DISTINCT st) AS ns
+UNWIND ns AS n WITH DISTINCT n WHERE n IS NOT NULL
+OPTIONAL MATCH (n)-[:MITIGATED_BY]->(d:DefensiveTechnique)
+OPTIONAL MATCH (n)-[:DETECTED_BY]->(da:DetectionAnalytic)
+OPTIONAL MATCH (n)-[:COUNTERED_BY]->(dt:DeceptionTechnique)
+OPTIONAL MATCH (ec:EngagementConcept)-[:DISRUPTS]->(n)
+RETURN collect(DISTINCT {id: d.d3fendId, name: d.name}) AS d3fend,
+ collect(DISTINCT {id: da.analyticId, name: da.title}) AS car,
+ collect(DISTINCT {id: dt.techniqueId, name: dt.name}) AS shield,
+ collect(DISTINCT {id: ec.activityId, name: ec.name}) AS engage`,
+
+  /* rankings (validated) */
+  rankCwe: `MATCH (v:Vulnerability)-[:CAUSED_BY]->(w:Weakness)
+WITH w, count(v) AS n ORDER BY n DESC LIMIT $n
+RETURN w.cweId AS id, w.name AS name, w.abstraction AS abstraction, n`,
+  rankCapec: `MATCH (w:Weakness)-[:DEMONSTRATED_BY]->(ap:AttackPattern)
+WITH ap, count(w) AS n ORDER BY n DESC LIMIT $n
+RETURN ap.capecId AS id, ap.name AS name, n`,
+  rankMitig: `MATCH (t)-[:MITIGATED_BY]->(d:DefensiveTechnique) WHERE t:Technique OR t:SubTechnique
+WITH t, count(d) AS n ORDER BY n DESC LIMIT $n
+RETURN t.attackId AS id, t.name AS name, labels(t)[0] AS kind, n`,
+  rankDetect: `MATCH (t)-[:DETECTED_BY]->(da:DetectionAnalytic) WHERE t:Technique OR t:SubTechnique
+WITH t, count(da) AS n ORDER BY n DESC LIMIT $n
+RETURN t.attackId AS id, t.name AS name, labels(t)[0] AS kind, n`,
+  rankCvss: `MATCH (s:Score) WITH s.version AS v,
+CASE
+  WHEN s.baseScore IS NULL THEN 'NONE'
+  WHEN s.version = '2.0' AND s.baseScore >= 7.0 THEN 'HIGH'
+  WHEN s.version <> '2.0' AND s.baseScore >= 9.0 THEN 'CRITICAL'
+  WHEN s.baseScore >= 7.0 THEN 'HIGH'
+  WHEN s.baseScore >= 4.0 THEN 'MEDIUM'
+  WHEN s.baseScore > 0 THEN 'LOW'
+  ELSE 'NONE'
+END AS band, count(*) AS n
+RETURN v AS version, band, n ORDER BY version, band`,
+  /* Deviation (documented in IMPLEMENTATION.md): vendor extracted from
+     PlatformConfiguration.criteria CPE string; the full AFFECTS->MATCHES_PLATFORM
+     traversal exceeds the transaction timeout. */
+  rankVendor: `MATCH (v:Vulnerability)-[:AFFECTS]->(pc:PlatformConfiguration)
+WITH split(pc.criteria, ':')[3] AS vendor, v
+WITH vendor, count(DISTINCT v) AS n ORDER BY n DESC LIMIT $n
+RETURN vendor AS id, vendor AS name, n`,
+  rankTactic: `MATCH (t:Technique)-[:PART_OF]->(ta:Tactic)
+WITH ta, count(DISTINCT t) AS n ORDER BY n DESC LIMIT $n
+RETURN ta.attackId AS id, ta.name AS name, ta.domains AS domains, n`,
+  rankGapsCount: `MATCH (t) WHERE (t:Technique OR t:SubTechnique)
+AND NOT (t)-[:MITIGATED_BY]->(:DefensiveTechnique)
+AND NOT (t)-[:DETECTED_BY]->(:DetectionAnalytic)
+RETURN count(t) AS gaps`,
+  rankGapsList: `MATCH (t) WHERE (t:Technique OR t:SubTechnique)
+AND NOT (t)-[:MITIGATED_BY]->(:DefensiveTechnique)
+AND NOT (t)-[:DETECTED_BY]->(:DetectionAnalytic)
+RETURN t.attackId AS id, t.name AS name, labels(t)[0] AS kind
+ORDER BY t.attackId LIMIT $n`,
+
+  /* lenses */
+  lensCweAbstraction: `MATCH (w:Weakness) RETURN w.abstraction AS abstraction, count(*) AS n ORDER BY n DESC`,
+  lensAttackCoverage: `MATCH (t:Technique)-[:PART_OF]->(ta:Tactic)
+WHERE 'enterprise' IN ta.domains
+WITH ta.name AS tactic, collect(DISTINCT t) AS ts
+RETURN tactic, size(ts) AS techniques,
+ size([x IN ts WHERE (x)-[:MITIGATED_BY]->(:DefensiveTechnique)]) AS mitigated,
+ size([x IN ts WHERE (x)-[:DETECTED_BY]->(:DetectionAnalytic)]) AS detected
+ORDER BY techniques DESC`,
+  lensCveYears: `MATCH (v:Vulnerability) WHERE v.published IS NOT NULL
+WITH substring(v.published, 0, 4) AS year, count(*) AS n
+RETURN year, n ORDER BY year`,
+  lensCapecStatus: `MATCH (ap:AttackPattern) RETURN ap.status AS status, count(*) AS n ORDER BY n DESC`,
+  lensD3fendTop: `MATCH (t)-[:MITIGATED_BY]->(d:DefensiveTechnique) WHERE t:Technique OR t:SubTechnique
+WITH d, count(t) AS n ORDER BY n DESC LIMIT $n
+RETURN d.d3fendId AS id, d.name AS name, n`,
+  lensCarTop: `MATCH (t)-[:DETECTED_BY]->(da:DetectionAnalytic) WHERE t:Technique OR t:SubTechnique
+WITH da, count(t) AS n ORDER BY n DESC LIMIT $n
+RETURN da.analyticId AS id, da.title AS name, n`,
+  lensShieldTop: `MATCH (t:Technique)-[:COUNTERED_BY]->(dt:DeceptionTechnique)
+WITH dt, count(t) AS n ORDER BY n DESC LIMIT $n
+RETURN dt.techniqueId AS id, dt.name AS name, n`,
+  lensEngageTop: `MATCH (ec:EngagementConcept)-[:DISRUPTS]->(t:Technique)
+WITH ec, count(t) AS n ORDER BY n DESC LIMIT $n
+RETURN ec.activityId AS id, ec.name AS name, n`,
+};
+
+/* ---------- global state ---------- */
+const state = {
+  tab: localStorage.getItem('kgcs.tab') || 'schema',
+  n: parseInt(localStorage.getItem('kgcs.n') || '10', 10),
+  rank: localStorage.getItem('kgcs.rank') || 'rankCwe',
+  theme: localStorage.getItem('kgcs.theme') || 'auto',
+  labelCounts: null,   // Map label -> count
+  relCounts: null,     // Map relType -> count
+  selection: null,     // {type:'layer'|'edge', id}
+  charts: {},          // chartKey -> Chart
+};
+
+/* ---------- tabs ---------- */
+function setTab(t) {
+  state.tab = t;
+  localStorage.setItem('kgcs.tab', t);
+  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
+  document.querySelectorAll('main section').forEach(s => s.classList.toggle('active', s.id === 'sec-' + t));
+  if (t === 'rank') renderRanking();
+}
+document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => setTab(b.dataset.tab)));
+
+/* ---------- chart helpers ---------- */
+function chartTheme() {
+  return { text: cssVar('--text'), muted: cssVar('--muted'), grid: cssVar('--grid') };
+}
+function destroyChart(key) {
+  if (state.charts[key]) { state.charts[key].destroy(); delete state.charts[key]; }
+}
+function hbarChart(key, canvas, labels, values, color, tooltipExtra) {
+  destroyChart(key);
+  const th = chartTheme();
+  state.charts[key] = new Chart(canvas, {
+    type: 'bar',
+    data: { labels, datasets: [{ data: values, backgroundColor: color, barThickness: 16, borderRadius: 3 }] },
+    options: {
+      indexAxis: 'y', responsive: true, maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: { callbacks: { label: c => (tooltipExtra ? tooltipExtra(c.dataIndex) + ' — ' : '') + fmt(c.parsed.x) } }
+      },
+      scales: {
+        x: { ticks: { color: th.muted, callback: v => fmt(v) }, grid: { color: th.grid } },
+        y: { ticks: { color: th.text, autoSkip: false, font: { size: 11 } }, grid: { display: false } }
+      }
+    }
+  });
+}
+
+/* ============================================================
+   SECTION 1 — Schema explorer
+   ============================================================ */
+const CANVAS_LAYERS = [
+  { std:'CPE',    x:8,   y:118, w:118, h:118 },
+  { std:'CVE',    x:158, y:64,  w:132, h:172 },
+  { std:'CVSS',   x:158, y:266, w:132, h:58 },
+  { std:'CWE',    x:322, y:118, w:118, h:76 },
+  { std:'CAPEC',  x:472, y:118, w:118, h:76 },
+  { std:'ATTACK', x:622, y:96,  w:122, h:120 },
+  { std:'D3FEND', x:786, y:16,  w:126, h:58 },
+  { std:'CAR',    x:786, y:106, w:126, h:58 },
+  { std:'SHIELD', x:786, y:196, w:126, h:58 },
+  { std:'ENGAGE', x:786, y:286, w:126, h:58 },
+];
+/* Canvas edges: visual chain order left->right; realDir documents actual graph direction. */
+const CANVAS_EDGES = [
+  { rel:'AFFECTS',        from:'CVE',    to:'CPE',    realDir:'Vulnerability → PlatformConfiguration' },
+  { rel:'HAS_SCORE',      from:'CVE',    to:'CVSS',   realDir:'Vulnerability → Score' },
+  { rel:'CAUSED_BY',      from:'CVE',    to:'CWE',    realDir:'Vulnerability → Weakness' },
+  { rel:'DEMONSTRATED_BY',from:'CWE',    to:'CAPEC',  realDir:'Weakness → AttackPattern' },
+  { rel:'IMPLEMENTS',     from:'CAPEC',  to:'ATTACK', realDir:'AttackPattern → Technique' },
+  { rel:'MITIGATED_BY',   from:'ATTACK', to:'D3FEND', realDir:'Technique/SubTechnique → DefensiveTechnique' },
+  { rel:'DETECTED_BY',    from:'ATTACK', to:'CAR',    realDir:'Technique/SubTechnique → DetectionAnalytic' },
+  { rel:'COUNTERED_BY',   from:'ATTACK', to:'SHIELD', realDir:'Technique → DeceptionTechnique' },
+  { rel:'DISRUPTS',       from:'ENGAGE', to:'ATTACK', realDir:'EngagementConcept → Technique' },
+];
+
+function edgeAnchor(box, side) {
+  const L = CANVAS_LAYERS.find(l => l.std === box);
+  if (side === 'right') return [L.x + L.w, L.y + L.h / 2];
+  if (side === 'left') return [L.x, L.y + L.h / 2];
+  if (side === 'bottom') return [L.x + L.w / 2, L.y + L.h];
+  return [L.x + L.w / 2, L.y];
+}
+
+function buildSchemaCanvas() {
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 920 356');
+  // defs: arrowhead
+  svg.innerHTML = `<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/></marker></defs>`;
+
+  // edges first (under boxes)
+  for (const e of CANVAS_EDGES) {
+    const g = document.createElementNS(NS, 'g');
+    g.setAttribute('class', 'edgeline');
+    g.dataset.rel = e.rel;
+    let p1, p2;
+    if (e.rel === 'HAS_SCORE') { p1 = edgeAnchor('CVE', 'bottom'); p2 = edgeAnchor('CVSS', 'top'); }
+    else if (e.rel === 'AFFECTS') { p1 = edgeAnchor('CVE', 'left'); p2 = edgeAnchor('CPE', 'right'); }
+    else if (e.rel === 'DISRUPTS') { p1 = edgeAnchor('ENGAGE', 'left'); p2 = [CANVAS_LAYERS.find(l=>l.std==='ATTACK').x + 122, 216]; }
+    else {
+      const fromL = CANVAS_LAYERS.find(l => l.std === e.from);
+      const toL = CANVAS_LAYERS.find(l => l.std === e.to);
+      if (e.from === 'ATTACK') { // fan-out to defensive stack
+        p1 = [fromL.x + fromL.w, fromL.y + fromL.h / 2];
+        p2 = [toL.x, toL.y + toL.h / 2];
+      } else { p1 = edgeAnchor(e.from, 'right'); p2 = edgeAnchor(e.to, 'left'); }
+    }
+    const midx = (p1[0] + p2[0]) / 2;
+    const path = document.createElementNS(NS, 'path');
+    const vert = e.rel === 'HAS_SCORE';
+    const d = vert
+      ? `M${p1[0]},${p1[1]} C${p1[0]},${(p1[1]+p2[1])/2} ${p2[0]},${(p1[1]+p2[1])/2} ${p2[0]},${p2[1]}`
+      : `M${p1[0]},${p1[1]} C${midx},${p1[1]} ${midx},${p2[1]} ${p2[0]},${p2[1]}`;
+    path.setAttribute('d', d);
+    path.setAttribute('fill', 'none');
+    path.setAttribute('stroke', STD[e.to === 'ATTACK' ? 'ENGAGE' : e.to].color);
+    path.setAttribute('stroke-width', '2');
+    path.setAttribute('marker-end', 'url(#arr)');
+    g.appendChild(path);
+    const label = document.createElementNS(NS, 'text');
+    label.setAttribute('x', vert ? p1[0] + 6 : midx);
+    label.setAttribute('y', vert ? (p1[1] + p2[1]) / 2 : (p1[1] + p2[1]) / 2 - 6);
+    label.setAttribute('text-anchor', vert ? 'start' : 'middle');
+    label.setAttribute('font-size', '9');
+    label.setAttribute('fill', 'currentColor');
+    label.setAttribute('opacity', '.85');
+    label.textContent = e.rel;
+    g.appendChild(label);
+    const cnt = document.createElementNS(NS, 'text');
+    cnt.setAttribute('x', vert ? p1[0] + 6 : midx);
+    cnt.setAttribute('y', vert ? (p1[1] + p2[1]) / 2 + 11 : (p1[1] + p2[1]) / 2 + 7);
+    cnt.setAttribute('text-anchor', vert ? 'start' : 'middle');
+    cnt.setAttribute('font-size', '8.5');
+    cnt.setAttribute('fill', 'currentColor');
+    cnt.setAttribute('opacity', '.55');
+    cnt.dataset.relCount = e.rel;
+    g.appendChild(cnt);
+    g.addEventListener('click', () => selectSchema({ type: 'edge', id: e.rel }));
+    svg.appendChild(g);
+  }
+
+  // layer boxes
+  for (const L of CANVAS_LAYERS) {
+    const s = STD[L.std];
+    const g = document.createElementNS(NS, 'g');
+    g.setAttribute('class', 'layerbox');
+    g.dataset.std = L.std;
+    const rect = document.createElementNS(NS, 'rect');
+    rect.setAttribute('class', 'frame');
+    rect.setAttribute('x', L.x); rect.setAttribute('y', L.y);
+    rect.setAttribute('width', L.w); rect.setAttribute('height', L.h);
+    rect.setAttribute('rx', 8);
+    rect.setAttribute('fill', s.color + '22');
+    rect.setAttribute('stroke', s.color);
+    rect.setAttribute('stroke-width', '1.6');
+    g.appendChild(rect);
+    const title = document.createElementNS(NS, 'text');
+    title.setAttribute('x', L.x + 8); title.setAttribute('y', L.y + 15);
+    title.setAttribute('font-size', '11'); title.setAttribute('font-weight', '700');
+    title.setAttribute('fill', s.color);
+    title.textContent = s.name;
+    g.appendChild(title);
+    s.labels.forEach((lab, i) => {
+      const t = document.createElementNS(NS, 'text');
+      t.setAttribute('x', L.x + 8); t.setAttribute('y', L.y + 30 + i * 13);
+      t.setAttribute('font-size', '8.5');
+      t.setAttribute('fill', 'currentColor');
+      t.setAttribute('opacity', '.8');
+      t.dataset.labelCount = lab;
+      t.textContent = lab;
+      g.appendChild(t);
+    });
+    g.addEventListener('click', () => selectSchema({ type: 'layer', id: L.std }));
+    svg.appendChild(g);
+  }
+  const holder = document.getElementById('schemaCanvas');
+  holder.innerHTML = '';
+  holder.appendChild(svg);
+
+  // legend
+  document.getElementById('stdLegend').innerHTML = Object.values(STD)
+    .filter((v, i, a) => a.findIndex(x => x.name === v.name) === i)
+    .map(s => `<span><i class="dot" style="background:${s.color}"></i>${s.name}</span>`).join('');
+}
+
+function shortLabel(lab) {
+  return lab.replace('VulnerabilityConfigurationNode', 'VulnConfigNode')
+            .replace('VulnerabilityConfiguration', 'VulnConfig')
+            .replace('PlatformConfiguration', 'PlatformConfig');
+}
+
+function injectCounts() {
+  document.querySelectorAll('[data-label-count]').forEach(t => {
+    const lab = t.dataset.labelCount;
+    const c = state.labelCounts.get(lab);
+    t.textContent = shortLabel(lab) + (c != null ? ' · ' + fmt(c) : '');
+  });
+  document.querySelectorAll('[data-rel-count]').forEach(t => {
+    const c = state.relCounts.get(t.dataset.relCount);
+    t.textContent = c != null ? fmt(c) : '';
+  });
+}
+
+/* ---------- layer zoom: internal nodes and internal relationships ---------- */
+const ZOOM = {
+  CPE: { h: 280, nodes: [
+      { l:'PlatformConfiguration', x:70,  y:110, w:260, h:74 },
+      { l:'Platform',              x:590, y:110, w:260, h:74 } ],
+    edges: [ { rel:'MATCHES_PLATFORM', f:0, t:1 } ],
+    ext: ['← AFFECTS (des de CVE · Vulnerability)', '← MATCHES_CRITERIA (des de CVE · VulnConfigNode)'] },
+  CVE: { h: 340, nodes: [
+      { l:'Vulnerability',                  x:40,  y:135, w:220, h:74 },
+      { l:'VulnerabilityConfiguration',     x:380, y:24,  w:280, h:64 },
+      { l:'VulnerabilityConfigurationNode', x:380, y:138, w:280, h:64 },
+      { l:'Reference',                      x:380, y:252, w:280, h:64 } ],
+    edges: [ { rel:'HAS_CONFIGURATION', f:0, t:1 }, { rel:'HAS_NODE', f:1, t:2 }, { rel:'REFERENCES', f:0, t:3 } ],
+    ext: ['AFFECTS → CPE', 'HAS_SCORE → CVSS', 'CAUSED_BY → CWE', 'MATCHES_CRITERIA → CPE (des de VulnConfigNode)'] },
+  CVSS:   { h: 240, nodes: [ { l:'Score', x:310, y:80, w:300, h:80 } ], edges: [], ext: ['← HAS_SCORE (des de CVE)'] },
+  CWE:    { h: 240, nodes: [ { l:'Weakness', x:310, y:80, w:300, h:80 } ], edges: [], ext: ['← CAUSED_BY (des de CVE)', 'DEMONSTRATED_BY → CAPEC'] },
+  CAPEC:  { h: 260, nodes: [ { l:'AttackPattern', x:310, y:110, w:300, h:80 } ], edges: [ { rel:'CHILD_OF', loop:0 } ],
+    ext: ['← DEMONSTRATED_BY (des de CWE)', 'IMPLEMENTS → ATT&CK'] },
+  ATTACK: { h: 260, nodes: [
+      { l:'SubTechnique', x:40,  y:100, w:230, h:74 },
+      { l:'Technique',    x:350, y:100, w:230, h:74 },
+      { l:'Tactic',       x:660, y:100, w:230, h:74 } ],
+    edges: [ { rel:'SUBTECHNIQUE_OF', f:0, t:1 }, { rel:'PART_OF', f:1, t:2 } ],
+    ext: ['← IMPLEMENTS (des de CAPEC)', 'MITIGATED_BY → D3FEND', 'DETECTED_BY → CAR', 'COUNTERED_BY → SHIELD', "← DISRUPTS (des d'ENGAGE)"] },
+  D3FEND: { h: 240, nodes: [ { l:'DefensiveTechnique', x:310, y:80, w:300, h:80 } ], edges: [], ext: ["← MITIGATED_BY (des d'ATT&CK)"] },
+  CAR:    { h: 240, nodes: [ { l:'DetectionAnalytic', x:310, y:80, w:300, h:80 } ], edges: [], ext: ["← DETECTED_BY (des d'ATT&CK)"] },
+  SHIELD: { h: 240, nodes: [ { l:'DeceptionTechnique', x:310, y:80, w:300, h:80 } ], edges: [], ext: ["← COUNTERED_BY (des d'ATT&CK · Technique)"] },
+  ENGAGE: { h: 240, nodes: [ { l:'EngagementConcept', x:310, y:80, w:300, h:80 } ], edges: [], ext: ["DISRUPTS → ATT&CK · Technique"] },
+};
+
+function buildLayerZoom(std) {
+  const z = ZOOM[std], s = STD[std];
+  const NS = 'http://www.w3.org/2000/svg';
+  const holder = document.getElementById('schemaCanvas');
+  holder.innerHTML = `<div style="display:flex;align-items:center;gap:10px;margin-bottom:6px">
+    <button class="btn" id="zoomBack" style="padding:4px 10px;font-size:12px">← Cadena completa</button>
+    <span style="color:${s.color};font-weight:700">${esc(s.name)}</span>
+    <span class="small muted">nodes interns i relacions internes</span></div>`;
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', `0 0 920 ${z.h}`);
+  svg.innerHTML = `<defs><marker id="arrz" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/></marker></defs>`;
+  let g = '';
+  // internal edges
+  for (const e of z.edges) {
+    const cnt = state.relCounts ? state.relCounts.get(e.rel) : null;
+    const lbl = e.rel + (cnt != null ? ' · ' + fmt(cnt) : '');
+    if (e.loop != null) {
+      const N = z.nodes[e.loop];
+      const x1 = N.x + N.w * 0.35, x2 = N.x + N.w * 0.65, y = N.y;
+      g += `<path d="M${x1},${y} C${x1},${y - 62} ${x2},${y - 62} ${x2},${y}" fill="none" stroke="${s.color}" stroke-width="2" marker-end="url(#arrz)"/>
+            <text x="${N.x + N.w / 2}" y="${y - 52}" text-anchor="middle" font-size="10" fill="currentColor" opacity=".8">${lbl}</text>`;
+      continue;
+    }
+    const A = z.nodes[e.f], B = z.nodes[e.t];
+    if (Math.abs(A.x - B.x) < 40) { // vertical (stacked boxes)
+      const x = A.x + A.w / 2, y1 = A.y + A.h, y2 = B.y;
+      g += `<line x1="${x}" y1="${y1}" x2="${x}" y2="${y2}" stroke="${s.color}" stroke-width="2" marker-end="url(#arrz)"/>
+            <text x="${x + 8}" y="${(y1 + y2) / 2 + 4}" font-size="10" fill="currentColor" opacity=".8">${lbl}</text>`;
+    } else {
+      const x1 = A.x + A.w, y1 = A.y + A.h / 2, x2 = B.x, y2 = B.y + B.h / 2, mx = (x1 + x2) / 2;
+      g += `<path d="M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}" fill="none" stroke="${s.color}" stroke-width="2" marker-end="url(#arrz)"/>
+            <text x="${mx}" y="${(y1 + y2) / 2 - 8}" text-anchor="middle" font-size="10" fill="currentColor" opacity=".8">${lbl}</text>`;
+    }
+  }
+  // internal nodes
+  for (const N of z.nodes) {
+    const cnt = state.labelCounts ? state.labelCounts.get(N.l) : null;
+    g += `<rect x="${N.x}" y="${N.y}" width="${N.w}" height="${N.h}" rx="10" fill="${s.color}22" stroke="${s.color}" stroke-width="1.8"/>
+          <text x="${N.x + N.w / 2}" y="${N.y + N.h / 2 - 6}" text-anchor="middle" font-size="12.5" font-weight="700" fill="${s.color}">${esc(shortLabel(N.l))}</text>
+          <text x="${N.x + N.w / 2}" y="${N.y + N.h / 2 + 14}" text-anchor="middle" font-size="12" fill="currentColor" opacity=".85">${cnt != null ? fmt(cnt) + ' nodes' : ''}</text>`;
+  }
+  svg.innerHTML += g;
+  holder.appendChild(svg);
+  const ext = document.createElement('div');
+  ext.className = 'small muted';
+  ext.style.marginTop = '6px';
+  ext.innerHTML = `<b>Arestes externes</b> (creuen cap a altres capes): ${z.ext.map(esc).join(' · ')}`;
+  holder.appendChild(ext);
+  document.getElementById('zoomBack').addEventListener('click', () => selectSchema(null));
+}
+
+function selectSchema(sel) {
+  state.selection = sel;
+  if (sel && sel.type === 'layer') {
+    buildLayerZoom(sel.id);
+  } else {
+    buildSchemaCanvas();
+    if (state.labelCounts) injectCounts();
+    document.querySelectorAll('.edgeline').forEach(g => g.classList.toggle('selected', !!sel && sel.type === 'edge' && g.dataset.rel === sel.id));
+  }
+  renderLens();
+}
+
+/* ---------- lens rendering ---------- */
+function lensHeader(title, color) {
+  document.getElementById('lensTitle').innerHTML =
+    `${color ? `<i class="dot" style="background:${color}"></i>` : ''}<span>${esc(title)}</span>` +
+    (state.selection ? ` <a class="jump" style="margin-left:auto" onclick="selectSchema(null)">✕ global</a>` : '');
+}
+function lensBody(html) { document.getElementById('lensBody').innerHTML = html; }
+function lensSpin(msg) { lensBody(`<div class="spinner">${esc(msg || 'Consultant el graf…')}</div>`); }
+function lensErr(e) { lensBody(`<div class="err">Error: ${esc(e.message)}</div>`); }
+
+function topListHtml(rows, color, unit) {
+  const max = Math.max(...rows.map(r => r.n));
+  return `<ul class="toplist">` + rows.map(r => `
+    <li><span class="id">${esc(r.id ?? '')}</span>
+        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.name ?? '')}</span>
+        <span class="n" style="color:${color}">${fmt(r.n)}</span></li>
+    <li style="border:none;padding:0"><span class="covbar" style="width:100%"><i style="width:${(100 * r.n / max).toFixed(1)}%;background:${color}"></i></span></li>
+  `).join('') + `</ul>${unit ? `<div class="small muted" style="margin-top:6px">${esc(unit)}</div>` : ''}`;
+}
+
+/* global sankey — hand-laid inline SVG, chain order, log-scaled widths */
+function globalSankeyHtml() {
+  const rc = state.relCounts;
+  const W = n => Math.max(3, 3 + 9 * Math.log10(n / 235));
+  const nodes = {
+    CPE: [30, 150], CVE: [200, 120], CVSS: [200, 285], CWE: [370, 130],
+    CAPEC: [540, 130], ATTACK: [700, 150],
+    D3FEND: [860, 40], CAR: [860, 130], SHIELD: [860, 220], ENGAGE: [860, 305],
+  };
+  const flows = [
+    ['CVE','CPE','AFFECTS', true],           // real dir CVE->CPE (drawn right-to-left)
+    ['CVE','CVSS','HAS_SCORE', false],
+    ['CVE','CWE','CAUSED_BY', false],
+    ['CWE','CAPEC','DEMONSTRATED_BY', false],
+    ['CAPEC','ATTACK','IMPLEMENTS', false],
+    ['ATTACK','D3FEND','MITIGATED_BY', false],
+    ['ATTACK','CAR','DETECTED_BY', false],
+    ['ATTACK','SHIELD','COUNTERED_BY', false],
+    ['ENGAGE','ATTACK','DISRUPTS', true],    // real dir ENGAGE->ATTACK
+  ];
+  let ribbons = '', labels = '', nodeMarks = '';
+  for (const [a, b, rel] of flows) {
+    const n = rc.get(rel) || 0;
+    const [x1, y1] = nodes[a], [x2, y2] = nodes[b];
+    const mx = (x1 + x2) / 2;
+    const color = STD[b === 'ATTACK' ? 'ENGAGE' : b].color;
+    ribbons += `<path d="M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}" fill="none" stroke="${color}" stroke-opacity=".55" stroke-width="${W(n).toFixed(1)}"><title>${rel}: ${fmt(n)}</title></path>`;
+    labels += `<text x="${mx}" y="${(y1 + y2) / 2 - W(n) / 2 - 4}" text-anchor="middle" font-size="8.5" fill="currentColor" opacity=".8">${rel} · ${fmt(n)}</text>`;
+  }
+  for (const [k, [x, y]] of Object.entries(nodes)) {
+    nodeMarks += `<circle cx="${x}" cy="${y}" r="5" fill="${STD[k].color}"/><text x="${x}" y="${y - 10}" text-anchor="middle" font-size="9.5" font-weight="700" fill="${STD[k].color}">${STD[k].name}</text>`;
+  }
+  return `<div class="small muted" style="margin-bottom:4px">Volums d'arestes al llarg de la cadena (amplada en escala log). AFFECTS i DISRUPTS es dibuixen en l'ordre visual de la cadena; el sentit real és el de la fletxa documentada.</div>
+  <svg viewBox="0 0 900 340" style="width:100%;height:auto">${ribbons}${nodeMarks}${labels}</svg>`;
+}
+
+async function renderLens() {
+  const sel = state.selection;
+  try {
+    if (!sel) {
+      lensHeader('Lent global — cadena causal', null);
+      if (!state.relCounts) { lensSpin(); return; }
+      lensBody(globalSankeyHtml());
+      return;
+    }
+    if (sel.type === 'layer') return renderLayerLens(sel.id);
+    return renderEdgeLens(sel.id);
+  } catch (e) { lensErr(e); }
+}
+
+async function renderLayerLens(std) {
+  const s = STD[std];
+  lensHeader('Capa ' + s.name, s.color);
+  lensSpin();
+  const labelRows = s.labels.map(l => `<li><span class="id">${esc(shortLabel(l))}</span><span class="n">${fmt(state.labelCounts.get(l) || 0)}</span></li>`).join('');
+  const base = `<ul class="toplist">${labelRows}</ul>`;
+  try {
+    if (std === 'CVSS') {
+      const rows = await cypher(Q.rankCvss);
+      const versions = [...new Set(rows.map(r => r.version))].sort();
+      const bands = ['NONE', 'LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
+      const byVB = {}; let maxN = 0;
+      rows.forEach(r => { byVB[r.version + '|' + r.band] = r.n; maxN = Math.max(maxN, r.n); });
+      let cells = `<div class="hhead"></div>` + bands.map(b => `<div class="hhead">${b}</div>`).join('');
+      for (const v of versions) {
+        cells += `<div class="hrow">v${esc(v)}</div>`;
+        for (const b of bands) {
+          const n = byVB[v + '|' + b];
+          if (n == null) { cells += `<div class="hcell" style="background:var(--panel2);color:var(--muted)">—</div>`; continue; }
+          const alpha = 0.15 + 0.85 * Math.log10(1 + n) / Math.log10(1 + maxN);
+          cells += `<div class="hcell" style="background:color-mix(in srgb, ${cssVar(SEV[b])} ${(alpha * 100).toFixed(0)}%, var(--panel2))">${fmt(n)}</div>`;
+        }
+      }
+      lensBody(base + `<h2 style="margin-top:14px">Heatmap versió × severitat</h2>
+        <div class="heat" style="grid-template-columns:52px repeat(${bands.length},1fr)">${cells}</div>
+        <div class="small muted" style="margin-top:6px">Versions CVSS sempre separades — mai fusionades. CVSS 2.0 no té banda CRITICAL (HIGH ≥ 7.0).</div>
+        <div style="margin-top:8px"><a class="jump" onclick="jumpToRank('rankCvss')">Veure al rànquing →</a></div>`);
+    } else if (std === 'CWE') {
+      const [abs, top] = await Promise.all([cypher(Q.lensCweAbstraction), cypher(Q.rankCwe, { n: 10 })]);
+      const maxA = Math.max(...abs.map(r => r.n));
+      const absHtml = abs.map(r => `<div class="covrow" style="grid-template-columns:80px 1fr 60px">
+        <span>${esc(r.abstraction || '—')}</span>
+        <span class="covbar"><i style="width:${(100 * r.n / maxA).toFixed(1)}%;background:${s.color}"></i></span>
+        <span class="n" style="text-align:right;font-weight:600">${fmt(r.n)}</span></div>`).join('');
+      lensBody(base + `<h2 style="margin-top:14px">Abstracció</h2>${absHtml}
+        <h2 style="margin-top:14px">Top 10 CWE per CVEs</h2>${topListHtml(top, s.color, 'CVEs amb CAUSED_BY cap a cada CWE')}
+        <div style="margin-top:8px"><a class="jump" onclick="jumpToRank('rankCwe')">Veure al rànquing →</a></div>`);
+    } else if (std === 'ATTACK') {
+      const rows = await cypher(Q.lensAttackCoverage);
+      const maxT = Math.max(...rows.map(r => r.techniques));
+      const html = rows.map(r => `<div class="covrow">
+        <span title="${esc(r.tactic)}" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.tactic)}</span>
+        <span class="covbar">
+          <i style="width:${(100 * r.mitigated / maxT).toFixed(1)}%;background:${STD.D3FEND.color}" title="mitigades: ${r.mitigated}"></i>
+          <i style="width:${(100 * r.detected / maxT).toFixed(1)}%;background:${STD.CAR.color}" title="detectades: ${r.detected}"></i>
+          <i style="width:${(100 * Math.max(0, r.techniques - r.mitigated - r.detected) / maxT).toFixed(1)}%;background:${s.color}44"></i>
+        </span>
+        <span style="text-align:right">${fmt(r.techniques)}</span>
+        <span class="small muted" style="text-align:right">${r.mitigated}/${r.detected}</span></div>`).join('');
+      lensBody(base + `<h2 style="margin-top:14px">Tàctica × cobertura defensiva (enterprise)</h2>
+        <div class="covrow small muted"><span>Tàctica</span><span>mitigades · detectades · sense</span><span style="text-align:right">Tècn.</span><span style="text-align:right">M/D</span></div>${html}
+        <div class="legend"><span><i class="dot" style="background:${STD.D3FEND.color}"></i>amb mitigació</span><span><i class="dot" style="background:${STD.CAR.color}"></i>amb detecció</span><span><i class="dot" style="background:${s.color}44"></i>sense cobertura</span></div>
+        <div style="margin-top:8px"><a class="jump" onclick="jumpToRank('rankGaps')">Buits de cobertura →</a></div>`);
+    } else if (std === 'CVE') {
+      const rows = await cypher(Q.lensCveYears);
+      lensBody(base + `<h2 style="margin-top:14px">CVEs publicats per any</h2><div style="height:230px;position:relative"><canvas id="lensCanvas"></canvas></div>`);
+      const th = chartTheme();
+      destroyChart('lens');
+      state.charts['lens'] = new Chart(document.getElementById('lensCanvas'), {
+        type: 'bar',
+        data: { labels: rows.map(r => r.year), datasets: [{ data: rows.map(r => r.n), backgroundColor: s.color, borderRadius: 2 }] },
+        options: { responsive: true, maintainAspectRatio: false,
+          plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => fmt(c.parsed.y) } } },
+          scales: { x: { ticks: { color: th.muted, maxTicksLimit: 12 }, grid: { display: false } },
+                    y: { ticks: { color: th.muted, callback: v => fmt(v) }, grid: { color: th.grid } } } }
+      });
+    } else if (std === 'CAPEC') {
+      const [st, top] = await Promise.all([cypher(Q.lensCapecStatus), cypher(Q.rankCapec, { n: 10 })]);
+      const maxS = Math.max(...st.map(r => r.n));
+      const stHtml = st.map(r => `<div class="covrow" style="grid-template-columns:90px 1fr 60px">
+        <span>${esc(r.status || '—')}</span>
+        <span class="covbar"><i style="width:${(100 * r.n / maxS).toFixed(1)}%;background:${s.color}"></i></span>
+        <span style="text-align:right;font-weight:600">${fmt(r.n)}</span></div>`).join('');
+      lensBody(base + `<h2 style="margin-top:14px">Estat</h2>${stHtml}
+        <h2 style="margin-top:14px">Top 10 per enllaços de CWE</h2>${topListHtml(top, s.color, 'CWEs amb DEMONSTRATED_BY cap a cada patró')}
+        <div style="margin-top:8px"><a class="jump" onclick="jumpToRank('rankCapec')">Veure al rànquing →</a></div>`);
+    } else if (std === 'CPE') {
+      lensBody(base + `<h2 style="margin-top:14px">Top venedors per CVEs</h2><div class="spinner">Consulta pesada (~5 s)…</div>`);
+      const top = await cypher(Q.rankVendor, { n: 10 });
+      lensBody(base + `<h2 style="margin-top:14px">Top venedors per CVEs</h2>${topListHtml(top.map(r => ({ id: '', name: r.name, n: r.n })), s.color, 'CVEs distintes que afecten configuracions del venedor (vendor extret del CPE de PlatformConfiguration.criteria)')}
+        <div style="margin-top:8px"><a class="jump" onclick="jumpToRank('rankVendor')">Veure al rànquing →</a></div>`);
+    } else if (std === 'D3FEND' || std === 'CAR' || std === 'SHIELD' || std === 'ENGAGE') {
+      const q = { D3FEND: Q.lensD3fendTop, CAR: Q.lensCarTop, SHIELD: Q.lensShieldTop, ENGAGE: Q.lensEngageTop }[std];
+      const unit = { D3FEND: 'tècniques mitigades per cada contramesura', CAR: 'tècniques detectades per cada analítica', SHIELD: 'tècniques contrarestades per cada engany', ENGAGE: 'tècniques interrompudes per cada activitat' }[std];
+      const top = await cypher(q, { n: 10 });
+      lensBody(base + `<h2 style="margin-top:14px">Top 10 per tècniques ATT&amp;CK cobertes</h2>${topListHtml(top, s.color, unit)}`);
+    } else {
+      lensBody(base);
+    }
+  } catch (e) { lensErr(e); }
+}
+
+async function renderEdgeLens(rel) {
+  const e = CANVAS_EDGES.find(x => x.rel === rel);
+  const total = state.relCounts.get(rel) || 0;
+  const color = STD[e.to === 'ATTACK' ? 'ENGAGE' : e.to].color;
+  lensHeader('Aresta ' + rel, color);
+  const head = `<div class="kv"><dt>Sentit real</dt><dd>${esc(e.realDir)}</dd><dt>Total</dt><dd><b>${fmt(total)}</b></dd></div>`;
+  lensSpin();
+  try {
+    if (rel === 'CAUSED_BY') {
+      const top = await cypher(Q.rankCwe, { n: 10 });
+      const sum = top.reduce((a, r) => a + r.n, 0);
+      const others = total - sum;
+      let y = 24, ribbons = '', lbls = '';
+      const rows = [...top.map(r => ({ label: r.id, name: r.name, n: r.n })), { label: 'altres', name: 'resta de CWEs', n: others }];
+      const maxN = Math.max(...rows.map(r => r.n));
+      for (const r of rows) {
+        const w = Math.max(2, Math.sqrt(r.n / maxN) * 24);
+        ribbons += `<path d="M110,160 C220,160 220,${y} 330,${y}" fill="none" stroke="${r.label === 'altres' ? 'var(--muted)' : color}" stroke-opacity=".55" stroke-width="${w.toFixed(1)}"><title>${esc(r.label)}: ${fmt(r.n)}</title></path>`;
+        lbls += `<text x="336" y="${y + 3}" font-size="9.5" fill="currentColor">${esc(r.label)} · ${fmt(r.n)}</text>`;
+        y += 28;
+      }
+      lensBody(head + `<h2>Com es distribueix el volum de CVEs</h2>
+        <svg viewBox="0 0 470 ${y + 10}" style="width:100%;height:auto">
+          <circle cx="104" cy="160" r="6" fill="${STD.CVE.color}"/>
+          <text x="98" y="146" text-anchor="middle" font-size="10" font-weight="700" fill="${STD.CVE.color}">Vulnerability</text>
+          <text x="98" y="178" text-anchor="middle" font-size="9" fill="currentColor" opacity=".6">${fmt(total)}</text>
+          ${ribbons}${lbls}</svg>
+        <div class="small muted">Top 10 febleses per volum de CAUSED_BY; ample ∝ √volum.</div>`);
+    } else if (rel === 'HAS_SCORE') {
+      const rows = await cypher(Q.rankCvss);
+      const byV = {};
+      rows.forEach(r => { byV[r.version] = (byV[r.version] || 0) + r.n; });
+      const maxV = Math.max(...Object.values(byV));
+      const html = Object.entries(byV).sort().map(([v, n]) => `<div class="covrow" style="grid-template-columns:56px 1fr 80px">
+        <span>v${esc(v)}</span><span class="covbar"><i style="width:${(100 * n / maxV).toFixed(1)}%;background:${color}"></i></span>
+        <span style="text-align:right;font-weight:600">${fmt(n)}</span></div>`).join('');
+      lensBody(head + `<h2>Puntuacions per versió CVSS</h2>${html}<div class="small muted" style="margin-top:6px">Cada Score pertany a una única versió; mai es fusionen.</div>`);
+    } else if (rel === 'DEMONSTRATED_BY') {
+      const top = await cypher(Q.rankCapec, { n: 10 });
+      lensBody(head + `<h2>Top patrons d'atac receptors</h2>` + topListHtml(top, color, 'CWEs que demostren cada patró'));
+    } else if (rel === 'MITIGATED_BY') {
+      const top = await cypher(Q.lensD3fendTop, { n: 10 });
+      lensBody(head + `<h2>Top contramesures D3FEND</h2>` + topListHtml(top, color, 'tècniques mitigades'));
+    } else if (rel === 'DETECTED_BY') {
+      const top = await cypher(Q.lensCarTop, { n: 10 });
+      lensBody(head + `<h2>Top analítiques CAR</h2>` + topListHtml(top, color, 'tècniques detectades'));
+    } else if (rel === 'COUNTERED_BY') {
+      const top = await cypher(Q.lensShieldTop, { n: 10 });
+      lensBody(head + `<h2>Top enganys SHIELD</h2>` + topListHtml(top, color, 'tècniques contrarestades'));
+    } else if (rel === 'DISRUPTS') {
+      const top = await cypher(Q.lensEngageTop, { n: 10 });
+      lensBody(head + `<h2>Top activitats ENGAGE</h2>` + topListHtml(top, color, 'tècniques interrompudes'));
+    } else if (rel === 'AFFECTS') {
+      lensBody(head + `<h2>Top venedors afectats</h2><div class="spinner">Consulta pesada (~5 s)…</div>`);
+      const top = await cypher(Q.rankVendor, { n: 10 });
+      lensBody(head + `<h2>Top venedors afectats</h2>` + topListHtml(top.map(r => ({ id: '', name: r.name, n: r.n })), color, 'CVEs distintes per venedor (CPE de PlatformConfiguration.criteria)'));
+    } else if (rel === 'IMPLEMENTS') {
+      lensBody(head + `<div class="small muted">Pont CAPEC → ATT&amp;CK: ${fmt(total)} enllaços entre ${fmt(state.labelCounts.get('AttackPattern'))} patrons i ${fmt(state.labelCounts.get('Technique'))} tècniques. És el coll d'ampolla estructural de la cadena.</div>`);
+    } else {
+      lensBody(head);
+    }
+  } catch (e2) { lensErr(e2); }
+}
+
+window.selectSchema = selectSchema;
+window.jumpToRank = key => { setRank(key); setTab('rank'); };
+
+/* ============================================================
+   SECTION 2 — Entity search
+   ============================================================ */
+const ID_PATTERNS = [
+  { re: /^CVE-\d{4}-\d+$/i,  fn: id => renderCveCard(id.toUpperCase()) },
+  { re: /^CWE-\d+$/i,        fn: id => renderCweCard(id.toUpperCase()) },
+  { re: /^CAPEC-\d+$/i,      fn: id => renderCapecCard(id.toUpperCase()) },
+  { re: /^TA\d{4}$/i,        fn: id => renderGenericCard(Q.tacticCard, id.toUpperCase(), 'ATTACK', 'Tàctica') },
+  { re: /^T\d{4}(\.\d{3})?$/i, fn: id => renderTechCard(id.toUpperCase()) },
+  { re: /^D3-[A-Z0-9-]+$/i,  fn: id => renderGenericCard(Q.d3fendCard, id.toUpperCase(), 'D3FEND', 'Contramesura D3FEND') },
+  { re: /^CAR-\d{4}-\d{2}-\d{3}$/i, fn: id => renderGenericCard(Q.carCard, id.toUpperCase(), 'CAR', 'Analítica CAR') },
+  { re: /^DTE\d{4}$/i,       fn: id => renderGenericCard(Q.shieldCard, id.toUpperCase(), 'SHIELD', 'Engany SHIELD') },
+  { re: /^EAC\d{4}$/i,       fn: id => renderGenericCard(Q.engageCard, id.toUpperCase(), 'ENGAGE', 'Activitat ENGAGE') },
+];
+
+const KIND_STD = { Weakness:'CWE', AttackPattern:'CAPEC', Technique:'ATTACK', SubTechnique:'ATTACK', Tactic:'ATTACK', DefensiveTechnique:'D3FEND', DetectionAnalytic:'CAR', DeceptionTechnique:'SHIELD', EngagementConcept:'ENGAGE', Vulnerability:'CVE' };
+
+function outEl() { const o = document.getElementById('searchOut'); o.style.display = 'block'; return o; }
+function searchSpin() { outEl().innerHTML = '<div class="spinner">Consultant el graf…</div>'; }
+function searchErr(e) { outEl().innerHTML = `<div class="err">Error: ${esc(e.message)}</div>`; }
+function notFound(id) { outEl().innerHTML = `<div class="muted">No s'ha trobat <b>${esc(id)}</b> al graf.</div>`; }
+
+async function doSearch() {
+  const q = document.getElementById('searchInput').value.trim();
+  if (!q) return;
+  searchSpin();
+  try {
+    for (const p of ID_PATTERNS) if (p.re.test(q)) return await p.fn(q);
+    // name search over small labels only (Vulnerability excluded: 363K unindexed names)
+    const rows = await cypher(Q.nameSearch, { q });
+    if (!rows.length) return notFound(q);
+    outEl().innerHTML = `<h2>Resultats per nom («${esc(q)}») — ${rows.length === 25 ? '25+' : rows.length}</h2>
+      <ul class="toplist results">` + rows.map(r => {
+        const s = STD[KIND_STD[r.kind]];
+        return `<li onclick="searchById('${esc(r.id)}')"><i class="dot" style="background:${s.color}"></i><span class="id">${esc(r.id)}</span><span>${esc(r.name)}</span><span class="n muted small">${esc(r.kind)}</span></li>`;
+      }).join('') + `</ul>
+      <div class="small muted" style="margin-top:8px">La cerca per nom es limita a les capes petites (CWE→ENGAGE). Per CVEs useu l'identificador exacte.</div>`;
+  } catch (e) { searchErr(e); }
+}
+window.searchById = id => { document.getElementById('searchInput').value = id; doSearch(); };
+
+function cardShell(std, kindLabel, id, name, bodyHtml, aiData) {
+  const s = STD[std];
+  outEl().innerHTML = `
+    <div class="entity-head">
+      <span class="pill" style="background:${s.color}">${esc(kindLabel)}</span>
+      <span class="eid">${esc(id)}</span><span>${esc(name || '')}</span>
+      <button class="btn small" style="margin-left:auto" id="aiBtn">✦ Resum IA</button>
+    </div>${bodyHtml}<div id="aiSummary" style="display:none"></div>`;
+  document.getElementById('aiBtn').addEventListener('click', async () => {
+    const box = document.getElementById('aiSummary');
+    box.style.display = 'block';
+    box.innerHTML = '<span class="spinner">Generant resum…</span>';
+    try {
+      if (!window.cowork.askClaude) throw new Error('askClaude no disponible');
+      const ans = await window.cowork.askClaude(
+        'Resumeix en català, en 3-4 frases planes i tècnicament acurades, aquesta entitat de ciberseguretat del graf KGCS i la seva rellevància pràctica. No inventis dades que no siguin al JSON.',
+        [JSON.stringify(aiData)]);
+      box.textContent = typeof ans === 'string' ? ans : JSON.stringify(ans);
+    } catch (e) { box.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+  });
+}
+
+/* section heading with count; caps (collect limits) render as "N+" */
+const nOf = arr => (arr || []).filter(x => x && x.id).length;
+const secH = (title, arr, cap) => {
+  const n = nOf(arr);
+  return `<h3>${title} <span style="color:var(--accent);font-weight:700">· ${n}${cap && n >= cap ? '+' : ''}</span></h3>`;
+};
+const chips = (items, jump) => items.filter(x => x && x.id).map(x =>
+  `<span class="chip" ${jump ? `onclick="searchById('${esc(x.id)}')"` : ''} title="${esc(x.name || '')}">${esc(x.id)}${x.name ? ' · ' + esc(String(x.name).slice(0, 42)) : ''}</span>`).join('') || '<span class="muted small">cap</span>';
+
+async function renderCveCard(id) {
+  const rows = await cypher(Q.cveCard, { id });
+  if (!rows.length) return notFound(id);
+  const r = rows[0];
+  const scores = r.scores.filter(s => s.version).sort((a, b) => a.version.localeCompare(b.version));
+  // CVSS 2.0 has no CRITICAL band — HIGH is >= 7.0
+  const sevColor = s => cssVar(SEV[s.baseSeverity && SEV[s.baseSeverity] ? s.baseSeverity
+    : (s.version !== '2.0' && s.baseScore >= 9 ? 'CRITICAL' : s.baseScore >= 7 ? 'HIGH' : s.baseScore >= 4 ? 'MEDIUM' : 'LOW')] || '--sev-none');
+  const body = `
+    <dl class="kv">
+      <dt>Publicat</dt><dd>${esc((r.published || '').slice(0, 10))}</dd>
+      <dt>Modificat</dt><dd>${esc((r.lastModified || '').slice(0, 10))}</dd>
+      <dt>Font</dt><dd>${esc(r.source || '—')}</dd>
+      <dt>Configuracions afectades</dt><dd>${fmt(r.affectedConfigs)} (AFFECTS → PlatformConfiguration)</dd>
+    </dl>
+    <div class="neigh"><h3>CVSS <span style="color:var(--accent);font-weight:700">· ${scores.length}</span> — una insígnia per versió, mai fusionades</h3>
+    <div class="scorebadges">` + (scores.length ? scores.map(s => `
+      <div class="scorebadge" style="border-left:4px solid ${sevColor(s)}">
+        <div class="muted small">CVSS ${esc(s.version)}</div><b>${s.baseScore}</b> ${esc(s.baseSeverity || '')}
+        <div class="muted" style="font-size:10px;max-width:230px;overflow-wrap:anywhere">${esc(s.vectorString || '')}</div></div>`).join('') : '<span class="muted small">sense puntuacions</span>') + `</div>
+    ${secH('Febleses (CAUSED_BY)', r.weaknesses)}<div class="chiplist">${chips(r.weaknesses.map(w => ({ id: w.id, name: w.name })), true)}</div>
+    </div>
+    <div style="margin-top:12px"><a class="jump" onclick="chainFromSearch('${esc(id)}')">Travessa la cadena causal des d'aquest CVE →</a></div>`;
+  cardShell('CVE', 'CVE', r.cveId, '', body, r);
+}
+window.chainFromSearch = id => { document.getElementById('chainInput').value = id; setTab('chain'); runChain(); };
+
+async function renderCweCard(id) {
+  const rows = await cypher(Q.cweCard, { id });
+  if (!rows.length) return notFound(id);
+  const r = rows[0];
+  const body = `
+    <dl class="kv"><dt>Abstracció</dt><dd>${esc(r.abstraction || '—')}</dd>
+      <dt>CVEs vinculats</dt><dd><b>${fmt(r.cveCount)}</b> (← CAUSED_BY)</dd></dl>
+    <div class="neigh">${secH("Patrons d'atac (DEMONSTRATED_BY →)", r.attackPatterns, 20)}
+    <div class="chiplist">${chips(r.attackPatterns, true)}</div></div>`;
+  cardShell('CWE', 'Feblesa CWE', r.cweId, r.name, body, r);
+}
+
+async function renderCapecCard(id) {
+  const rows = await cypher(Q.capecCard, { id });
+  if (!rows.length) return notFound(id);
+  const r = rows[0];
+  const body = `
+    <dl class="kv"><dt>Estat</dt><dd>${esc(r.status || '—')}</dd></dl>
+    <div class="neigh">
+      ${secH("Febleses d'origen (← DEMONSTRATED_BY)", r.weaknesses, 20)}<div class="chiplist">${chips(r.weaknesses, true)}</div>
+      ${secH('Tècniques ATT&amp;CK (IMPLEMENTS →)', r.techniques)}<div class="chiplist">${chips(r.techniques, true)}</div>
+      ${secH('Pares (CHILD_OF →)', r.parents)}<div class="chiplist">${chips(r.parents, true)}</div>
+    </div>`;
+  cardShell('CAPEC', "Patró d'atac", r.capecId, r.name, body, r);
+}
+
+async function renderTechCard(id) {
+  const rows = await cypher(Q.techCard, { id });
+  if (!rows.length) return notFound(id);
+  const r = rows[0];
+  const body = `
+    <dl class="kv"><dt>Tipus</dt><dd>${r.kind === 'SubTechnique' ? 'Subtècnica' : 'Tècnica'}</dd>
+      <dt>Dominis</dt><dd>${esc((r.domains || []).join(', '))}</dd></dl>
+    <div class="neigh">
+      ${secH('Tàctiques (PART_OF →)', r.tactics)}<div class="chiplist">${chips(r.tactics, true)}</div>
+      ${nOf(r.parentTech) ? `${secH('Tècnica pare', r.parentTech)}<div class="chiplist">${chips(r.parentTech, true)}</div>` : ''}
+      ${nOf(r.subtechniques) ? `${secH('Subtècniques (← SUBTECHNIQUE_OF)', r.subtechniques, 20)}<div class="chiplist">${chips(r.subtechniques, true)}</div>` : ''}
+      ${secH("Patrons CAPEC d'entrada (← IMPLEMENTS)", r.capecIn, 20)}<div class="chiplist">${chips(r.capecIn, true)}</div>
+      ${secH('Mitigacions D3FEND (MITIGATED_BY →)', r.mitigations, 20)}<div class="chiplist">${chips(r.mitigations, true)}</div>
+      ${secH('Deteccions CAR (DETECTED_BY →)', r.detections, 20)}<div class="chiplist">${chips(r.detections, true)}</div>
+      ${secH('Enganys SHIELD (COUNTERED_BY →)', r.deceptions, 20)}<div class="chiplist">${chips(r.deceptions, true)}</div>
+      ${secH('Activitats ENGAGE (← DISRUPTS)', r.engagements, 20)}<div class="chiplist">${chips(r.engagements, true)}</div>
+    </div>`;
+  cardShell('ATTACK', r.kind === 'SubTechnique' ? 'Subtècnica ATT&CK' : 'Tècnica ATT&CK', r.attackId, r.name, body, r);
+}
+
+async function renderGenericCard(query, id, std, kindLabel) {
+  const rows = await cypher(query, { id });
+  if (!rows.length) return notFound(id);
+  const r = rows[0];
+  const body = `
+    <dl class="kv">
+      ${r.phaseName ? `<dt>Fase</dt><dd>${esc(r.phaseName)}</dd>` : ''}
+      ${r.platform ? `<dt>Plataforma</dt><dd>${esc(r.platform)}</dd>` : ''}
+      ${r.fragment ? `<dt>Fragment D3FEND</dt><dd>${esc(r.fragment)}</dd>` : ''}
+      ${r.domains ? `<dt>Dominis</dt><dd>${esc((r.domains || []).join(', '))}</dd>` : ''}
+      <dt>Tècniques vinculades</dt><dd><b>${fmt(r.techniqueCount)}</b></dd>
+    </dl>
+    ${r.description ? `<div class="small muted" style="max-height:90px;overflow:auto">${esc(String(r.description).slice(0, 500))}…</div>` : ''}
+    <div class="neigh"><h3>Tècniques ATT&amp;CK <span style="color:var(--accent);font-weight:700">· ${fmt(r.techniqueCount)}</span>${nOf(r.techniques) < r.techniqueCount ? ` <span class="muted small">(es mostren ${nOf(r.techniques)})</span>` : ''}</h3><div class="chiplist">${chips(r.techniques, true)}</div></div>`;
+  cardShell(std, kindLabel, r.id || r.attackId, r.name, body, r);
+}
+
+document.getElementById('searchBtn').addEventListener('click', doSearch);
+document.getElementById('searchInput').addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(); });
+
+/* ============================================================
+   SECTION 3 — Chain traversal (one query per hop, no shortcuts)
+   ============================================================ */
+function stepHtml(cls, title, color, count, sub, items, moreNote) {
+  const list = items && items.length ? `<details><summary>desplega (${items.length}${moreNote ? ', ' + moreNote : ''})</summary><ul>` +
+    items.slice(0, 15).map(x => `<li><span class="id" style="color:var(--muted);font-family:ui-monospace,monospace">${esc(x.id)}</span> ${esc(String(x.name || '').slice(0, 60))}</li>`).join('') +
+    (items.length > 15 ? `<li class="muted">… i ${items.length - 15} més</li>` : '') + `</ul></details>` : '';
+  return `<div class="step ${cls}" style="border-top:3px solid ${color}">
+    <span class="arrow">→</span>
+    <h4 style="color:${color}">${title}</h4>
+    <div class="cnt">${count == null ? '—' : fmt(count)}</div>
+    <div class="sub">${sub}</div>${list}</div>`;
+}
+
+async function runChain() {
+  const id = document.getElementById('chainInput').value.trim().toUpperCase();
+  const out = document.getElementById('chainOut');
+  if (!/^CVE-\d{4}-\d+$/.test(id)) { out.innerHTML = `<div class="err">Cal un identificador CVE vàlid (CVE-AAAA-NNNN).</div>`; return; }
+  out.innerHTML = '<div class="spinner">Travessant la cadena, salt a salt…</div>';
+  try {
+    // hop 0: the CVE itself (+CVSS +CPE context)
+    const cveRows = await cypher(Q.cveCard, { id });
+    if (!cveRows.length) { out.innerHTML = `<div class="err">No s'ha trobat ${esc(id)} al graf.</div>`; return; }
+    const cve = cveRows[0];
+    const scores = cve.scores.filter(s => s.version).sort((a, b) => a.version.localeCompare(b.version));
+
+    // hop 1: CVE -> CWE
+    const cwes = await cypher(Q.chainCwe, { id });
+    // hop 2: CWE -> CAPEC
+    const capecs = cwes.length ? await cypher(Q.chainCapec, { cweIds: cwes.map(w => w.id) }) : [];
+    // hop 3: CAPEC -> Technique
+    const techs = capecs.length ? await cypher(Q.chainTech, { capecIds: capecs.map(c => c.id) }) : [];
+    // hop 3b: subtechnique expansion
+    const subs = techs.length ? (await cypher(Q.chainSubs, { ids: techs.map(t => t.id) }))[0].subs : 0;
+    // hop 4: defensive layers
+    let def = { d3fend: [], car: [], shield: [], engage: [] };
+    if (techs.length) {
+      const d = (await cypher(Q.chainDefense, { ids: techs.map(t => t.id) }))[0];
+      def = { d3fend: d.d3fend.filter(x => x.id), car: d.car.filter(x => x.id), shield: d.shield.filter(x => x.id), engage: d.engage.filter(x => x.id) };
+    }
+
+    const thinOrBroken = (count, prevCount) => count === 0 ? 'broken' : (prevCount > 0 && count < prevCount ? 'thin' : '');
+    const off = prevBroken => prevBroken ? 'off' : '';
+    const cweCls = cwes.length === 0 ? 'broken' : '';
+    const capecCls = cwes.length === 0 ? 'off' : thinOrBroken(capecs.length, 999999);
+    const techCls = capecs.length === 0 ? (cwes.length === 0 ? 'off' : 'off') : thinOrBroken(techs.length, capecs.length);
+    const defTotal = def.d3fend.length + def.car.length + def.shield.length + def.engage.length;
+
+    let verdict;
+    if (!cwes.length) verdict = `La cadena <b>s'estronca al primer salt</b>: ${esc(id)} no té cap CWE assignat (CAUSED_BY).`;
+    else if (!capecs.length) verdict = `La cadena <b>s'estronca a CWE → CAPEC</b>: cap dels ${cwes.length} CWE té patrons d'atac vinculats.`;
+    else if (!techs.length) verdict = `La cadena <b>s'estronca a CAPEC → ATT&amp;CK</b>: cap dels ${capecs.length} patrons implementa una tècnica (IMPLEMENTS és el pont més prim del graf: 235 arestes).`;
+    else if (!defTotal) verdict = `La cadena arriba a ATT&amp;CK però <b>s'estronca abans de les capes defensives</b>: cap de les ${techs.length} tècniques té cobertura.`;
+    else verdict = `La cadena <b>arriba a les capes defensives</b>: ${fmt(def.d3fend.length)} contramesures D3FEND, ${fmt(def.car.length)} analítiques CAR, ${fmt(def.shield.length)} enganys SHIELD i ${fmt(def.engage.length)} activitats ENGAGE. El punt més prim és CAPEC → ATT&amp;CK (${capecs.length} patrons → ${techs.length} tècniques).`;
+
+    out.innerHTML = `
+      <div class="card" style="margin-top:14px"><div class="small">${verdict}</div></div>
+      <div class="chain-steps">
+        ${stepHtml('', 'CPE', STD.CPE.color, cve.affectedConfigs, 'configuracions afectades (← AFFECTS)', null)}
+        ${stepHtml('', 'CVE · CVSS', STD.CVE.color, 1, esc(id) + ' — ' + (scores.map(s => 'v' + s.version + ': ' + s.baseScore).join(' · ') || 'sense CVSS'), null)}
+        ${stepHtml(cweCls, 'CWE', STD.CWE.color, cwes.length, 'febleses (CAUSED_BY)', cwes)}
+        ${stepHtml(cwes.length ? (capecs.length ? '' : 'broken') : 'off', 'CAPEC', STD.CAPEC.color, cwes.length ? capecs.length : null, "patrons d'atac (DEMONSTRATED_BY)", capecs)}
+        ${stepHtml(capecs.length ? (techs.length ? 'thin' : 'broken') : 'off', 'ATT&CK', STD.ATTACK.color, capecs.length ? techs.length : null, 'tècniques (IMPLEMENTS) + ' + fmt(subs) + ' subtècniques', techs)}
+      </div>
+      <div class="defgrid">
+        ${stepHtml(techs.length ? (def.d3fend.length ? '' : 'broken') : 'off', 'D3FEND', STD.D3FEND.color, techs.length ? def.d3fend.length : null, 'mitigacions (MITIGATED_BY)', def.d3fend)}
+        ${stepHtml(techs.length ? (def.car.length ? '' : 'broken') : 'off', 'CAR', STD.CAR.color, techs.length ? def.car.length : null, 'deteccions (DETECTED_BY)', def.car)}
+        ${stepHtml(techs.length ? (def.shield.length ? '' : 'broken') : 'off', 'SHIELD', STD.SHIELD.color, techs.length ? def.shield.length : null, 'enganys (COUNTERED_BY)', def.shield)}
+        ${stepHtml(techs.length ? (def.engage.length ? '' : 'broken') : 'off', 'ENGAGE', STD.ENGAGE.color, techs.length ? def.engage.length : null, 'interrupcions (← DISRUPTS)', def.engage)}
+      </div>
+      <div class="small muted" style="margin-top:4px">Cada salt és una consulta parametritzada independent seguint l'ordre autoritzat de la cadena; mai una drecera CVE → Technique.</div>`;
+    // remove trailing arrow of last top-row step
+    const steps = out.querySelectorAll('.chain-steps .step');
+    if (steps.length) steps[steps.length - 1].querySelector('.arrow').remove();
+    out.querySelectorAll('.defgrid .arrow').forEach(a => a.remove());
+  } catch (e) {
+    out.innerHTML = `<div class="err">Error: ${esc(e.message)}</div>`;
+  }
+}
+window.runChain = runChain;
+document.getElementById('chainBtn').addEventListener('click', runChain);
+document.getElementById('chainInput').addEventListener('keydown', e => { if (e.key === 'Enter') runChain(); });
+
+/* ============================================================
+   SECTION 4 — Top-N rankings
+   ============================================================ */
+const RANKINGS = [
+  { key:'rankCwe',    name:'CWE per CVEs',              std:'CWE',    usesN:true },
+  { key:'rankCapec',  name:'CAPEC per enllaços CWE',    std:'CAPEC',  usesN:true },
+  { key:'rankMitig',  name:'Tècniques per mitigacions', std:'ATTACK', usesN:true },
+  { key:'rankDetect', name:'Tècniques per deteccions',  std:'ATTACK', usesN:true },
+  { key:'rankCvss',   name:'Distribució CVSS',          std:'CVE',    usesN:false },
+  { key:'rankVendor', name:'Venedors per CVEs',         std:'CPE',    usesN:true, slow:true },
+  { key:'rankTactic', name:'Tàctiques per tècniques',   std:'ATTACK', usesN:true },
+  { key:'rankGaps',   name:'Buits de cobertura',        std:'SHIELD', usesN:true },
+];
+
+function buildRankButtons() {
+  document.getElementById('rankBtns').innerHTML = RANKINGS.map(r =>
+    `<button class="rbtn" data-rank="${r.key}"><i class="dot" style="background:${STD[r.std].color};margin-right:5px"></i>${esc(r.name)}</button>`).join('');
+  document.querySelectorAll('.rbtn').forEach(b => b.addEventListener('click', () => setRank(b.dataset.rank)));
+}
+function setRank(key) {
+  state.rank = key;
+  localStorage.setItem('kgcs.rank', key);
+  if (state.tab === 'rank') renderRanking();
+}
+
+async function renderRanking() {
+  const def = RANKINGS.find(r => r.key === state.rank) || RANKINGS[0];
+  document.querySelectorAll('.rbtn').forEach(b => b.classList.toggle('active', b.dataset.rank === def.key));
+  document.getElementById('nVal').textContent = state.n;
+  const note = document.getElementById('rankNote');
+  note.textContent = def.slow ? 'Consulta pesada: agregació sobre 2,5 M d\'arestes AFFECTS (~5 s).' : (def.usesN ? '' : 'N no aplica: es mostren totes les versions.');
+  const status = document.getElementById('rankStatus');
+  const chartWrap = document.getElementById('rankChartWrap');
+  const tableWrap = document.getElementById('rankTableWrap');
+  const legend = document.getElementById('rankLegend');
+  status.innerHTML = '<div class="spinner">Consultant el graf…</div>';
+  legend.innerHTML = '';
+  try {
+    if (def.key === 'rankGaps') {
+      chartWrap.style.display = 'none'; tableWrap.style.display = 'block';
+      destroyChart('rank');
+      const [cnt, list] = await Promise.all([cypher(Q.rankGapsCount), cypher(Q.rankGapsList, { n: state.n })]);
+      const totalTech = state.labelCounts
+        ? (state.labelCounts.get('Technique') || 0) + (state.labelCounts.get('SubTechnique') || 0)
+        : 918; // verified fallback (378 + 540) if counts not yet loaded
+      tableWrap.innerHTML = `
+        <div style="margin-bottom:10px"><b style="font-size:18px">${fmt(cnt[0].gaps)}</b> <span class="muted">de ${fmt(totalTech)} tècniques/subtècniques sense cap MITIGATED_BY ni DETECTED_BY (${(100 * cnt[0].gaps / totalTech).toFixed(1)}%)</span></div>
+        <table class="gaps"><tr><th>ID</th><th>Nom</th><th>Tipus</th></tr>` +
+        list.map(r => `<tr><td style="font-family:ui-monospace,monospace">${esc(r.id)}</td><td>${esc(r.name)}</td><td class="muted">${r.kind === 'SubTechnique' ? 'Subtècnica' : 'Tècnica'}</td></tr>`).join('') +
+        `</table><div class="small muted" style="margin-top:6px">Primeres ${state.n} per identificador. Molts buits són del domini ICS/mobile.</div>`;
+      status.innerHTML = '';
+      return;
+    }
+    chartWrap.style.display = 'block'; tableWrap.style.display = 'none';
+    if (def.key === 'rankCvss') {
+      const rows = await cypher(Q.rankCvss);
+      const versions = [...new Set(rows.map(r => r.version))].sort();
+      const bands = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL', 'NONE'];
+      const th = chartTheme();
+      destroyChart('rank');
+      state.charts['rank'] = new Chart(document.getElementById('rankCanvas'), {
+        type: 'bar',
+        data: {
+          labels: versions.map(v => 'CVSS ' + v),
+          datasets: bands.map(b => ({
+            label: b, stacked: true,
+            data: versions.map(v => (rows.find(r => r.version === v && r.band === b) || {}).n || 0),
+            backgroundColor: cssVar(SEV[b]), borderRadius: 2,
+          }))
+        },
+        options: { responsive: true, maintainAspectRatio: false,
+          plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => c.dataset.label + ': ' + fmt(c.parsed.y) } } },
+          scales: { x: { stacked: true, ticks: { color: th.text }, grid: { display: false } },
+                    y: { stacked: true, ticks: { color: th.muted, callback: v => fmt(v) }, grid: { color: th.grid } } } }
+      });
+      legend.innerHTML = bands.map(b => `<span><i class="dot" style="background:${cssVar(SEV[b])}"></i>${b}</span>`).join('') +
+        `<span class="muted">— cada versió CVSS és una columna independent; mai es fusionen puntuacions.</span>`;
+      status.innerHTML = '';
+      return;
+    }
+    const rows = await cypher(Q[def.key], { n: state.n });
+    const color = STD[def.std].color;
+    const labels = rows.map(r => {
+      const nm = String(r.name || r.id).slice(0, 46);
+      return def.key === 'rankVendor' ? nm : `${r.id} · ${nm}`;
+    });
+    hbarChart('rank', document.getElementById('rankCanvas'), labels, rows.map(r => r.n), color,
+      i => rows[i].abstraction || rows[i].kind || (rows[i].domains || []).join(','));
+    const unit = { rankCwe:'CVEs per feblesa (CAUSED_BY)', rankCapec:'CWEs per patró (DEMONSTRATED_BY)', rankMitig:'contramesures D3FEND per tècnica', rankDetect:'analítiques CAR per tècnica', rankVendor:'CVEs distintes per venedor (CPE de PlatformConfiguration.criteria — desviació documentada)', rankTactic:'tècniques per tàctica (PART_OF)' }[def.key];
+    legend.innerHTML = `<span><i class="dot" style="background:${color}"></i>${esc(unit)}</span>`;
+    status.innerHTML = '';
+  } catch (e) {
+    status.innerHTML = `<div class="err">Error: ${esc(e.message)}</div>`;
+  }
+}
+
+document.getElementById('nSlider').addEventListener('input', e => {
+  state.n = parseInt(e.target.value, 10);
+  document.getElementById('nVal').textContent = state.n;
+});
+document.getElementById('nSlider').addEventListener('change', () => {
+  localStorage.setItem('kgcs.n', String(state.n));
+  renderRanking();
+});
+
+/* ---------- theme: switch (light/dark) initialized from system preference ---------- */
+function applyTheme() {
+  const t = state.theme; // 'auto' | 'light' | 'dark'
+  const effDark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.dataset.theme = effDark ? 'dark' : 'light';
+  document.getElementById('themeToggle').checked = effDark;
+  document.getElementById('themeKnob').textContent = effDark ? '🌙' : '☀️';
+  // re-render theme-dependent visuals
+  if (state.tab === 'rank') renderRanking();
+  if (state.tab === 'schema' && state.labelCounts) renderLens();
+}
+document.getElementById('themeToggle').addEventListener('change', e => {
+  state.theme = e.target.checked ? 'dark' : 'light';
+  localStorage.setItem('kgcs.theme', state.theme);
+  applyTheme();
+});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+  if (state.theme === 'auto') applyTheme();
+});
+
+/* ---------- init ---------- */
+(async function init() {
+  applyTheme();
+  buildRankButtons();
+  document.getElementById('nSlider').value = state.n;
+  document.getElementById('nVal').textContent = state.n;
+  setTab(state.tab);
+  buildSchemaCanvas();
+  lensSpin('Carregant comptes globals…');
+  try {
+    const [labels, rels] = await Promise.all([cypher(Q.labelCounts), cypher(Q.relCounts)]);
+    state.labelCounts = new Map(labels.map(r => [r.label, r.nodes]));
+    state.relCounts = new Map(rels.map(r => [r.relType, r.rels]));
+    document.getElementById('mNodes').textContent = fmt(labels.reduce((a, r) => a + r.nodes, 0));
+    document.getElementById('mRels').textContent = fmt(rels.reduce((a, r) => a + r.rels, 0));
+    document.getElementById('mLabels').textContent = fmt(labels.length);
+    document.getElementById('mRelTypes').textContent = fmt(rels.length);
+    injectCounts();
+    renderLens();
+  } catch (e) {
+    document.getElementById('lensBody').innerHTML = `<div class="err">Error carregant comptes: ${esc(e.message)}</div>`;
+  }
+})();
+</script>
+</body>
+</html>
