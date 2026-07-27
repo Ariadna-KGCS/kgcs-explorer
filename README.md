@@ -20,8 +20,13 @@ A single-page dashboard delivered as a **Cowork artifact**: it queries the live 
 
 ## How it connects
 
-```
-Cowork artifact ──window.cowork.callMcpTool──▶ kgcs-neo4j MCP (local, read-only) ──▶ Neo4j
+```mermaid
+flowchart LR
+    A["Cowork artifact"] -- "window.cowork.callMcpTool" --> B["kgcs-neo4j MCP\n(local, read-only)"]
+    B --> C[("Neo4j")]
+
+    classDef accent fill:#1F4E79,color:#fff,stroke:#2E6CB5;
+    class B accent;
 ```
 
 The sandbox cannot reach `localhost`; the `kgcs-neo4j` MCP server (mcp-neo4j-cypher, read-only) is the only supported route to the graph.
