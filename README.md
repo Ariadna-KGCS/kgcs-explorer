@@ -38,3 +38,5 @@ The Neo4j database currently explored is the one built by [`kgcs-pipeline`](../k
 **MVP v1 shipped** (2026-07-12): built and accepted against the live graph following the `IMPLEMENTATION.md` §7 checklist. All acceptance criteria verified: live schema metrics + contextual lens (global sankey, CVSS version×severity heatmap, CWE/ATT&CK/CAPEC distributions), entity search (CVE-2021-44228, CWE-79, T1059 with 1-hop neighbors and per-version CVSS badges), chain traversal reaching the defensive layers with thinning/break indicators, all 8 rankings with adjustable N (fixture CWE-79 → 45,147 ✓), and dark mode via a header switch. Source: `artifact/kgcs-explorer.html`. Deviations and probed properties documented in `IMPLEMENTATION.md` §8; backlog in `FUTURE-FEATURES.md`.
 
 Post-MVP UX (same session): per-section counts on entity cards, per-layer schema zoom (internal nodes + internal relationships), light/dark switch.
+
+**Public since 2026-07-27** (private preview launch); independent `gitleaks` scan clean (6 commits, no leaks).
