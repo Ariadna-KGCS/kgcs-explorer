@@ -46,6 +46,18 @@ happened, and — if it's a query/data issue — the entity ID involved (e.g.
 - Not connected to a shared/hosted graph — every private-preview user runs their own
   local Neo4j; there's no shared instance to file data issues against.
 
+## Windows note
+
+If you're on Windows and this repo lives on a mounted/network drive, you may see
+every tracked file listed as `modified` after a plain `git status`, with
+`old mode 100644` / `new mode 100755` diffs and no content change. That mount
+reports all files as executable regardless of content; Git faithfully tracks it
+if `core.filemode` is on. Fix once per clone:
+
+```bash
+git config core.filemode false
+```
+
 ## License
 
 Apache 2.0 ([`LICENSE`](LICENSE)). By contributing, you agree your contribution is
