@@ -3,3 +3,7 @@
 *~
 .vscode/
 .idea/
+
+# Local tooling binaries
+gitleaks.exe
+gitleaks
