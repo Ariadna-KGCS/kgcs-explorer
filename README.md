@@ -1,6 +1,6 @@
 # kgcs-explorer
 
-Interactive portal to explore the KGCS graph. Part of [Ariadna](../README.md).
+Interactive portal to explore the KGCS graph. Part of the [Ariadna-KGCS organization](https://github.com/Ariadna-KGCS).
 
 A single-page dashboard delivered as a **Cowork artifact**: it queries the live Neo4j instance through the local `kgcs-neo4j` MCP server (read-only) every time it is opened. No infrastructure, no credentials in code, no write path to the graph.
 
