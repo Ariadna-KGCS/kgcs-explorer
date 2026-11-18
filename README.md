@@ -33,7 +33,7 @@ The sandbox cannot reach `localhost`; the `kgcs-neo4j` MCP server (mcp-neo4j-cyp
 
 ## Graph version
 
-The Neo4j database currently explored is the one built by [`kgcs-pipeline`](../kgcs-pipeline) from **kgcs-spec 1.0.0 (frozen)**. Explorer v1 displays this as a static label in the header; dynamic version detection (reading build metadata from the graph) requires pipeline support and is tracked in `FUTURE-FEATURES.md`.
+Explorer v1 was built against a graph produced by [`kgcs-pipeline`](../kgcs-pipeline) from **kgcs-spec 1.0.0 (frozen)** and shows that as a static header label (`kgcs-spec 1.0.0 · kgcs-pipeline` in `artifact/kgcs-explorer.html`); it does not read the version from the graph. Since spec 1.1.0 the pipeline writes a single `BuildMetadata` node per build (`specVersion`, `buildTimestamp`, `pipelineCommit`, `sourceSnapshots`; `build-metadata-v1.0.owl`), so the pipeline-side requirement for dynamic version detection is met; reading it in the explorer is not implemented and is tracked in `FUTURE-FEATURES.md`. Graphs built at spec 1.2.x also carry the decision leaves (KEV, EPSS, SSVC) and the ATLAS matrix; explorer v1 does not query them.
 
 > [!IMPORTANT]
 > All Cypher is parameterized and template-based — no free-text query construction. The authoritative traversal order `CPE → CVE/CVSS → CWE → CAPEC → ATT&CK → {D3FEND, CAR, SHIELD, ENGAGE}` is preserved; no shortcut edges (e.g. direct `CVE → Technique`) are ever introduced. CVSS versions are kept separate, never merged.

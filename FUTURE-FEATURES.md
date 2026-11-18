@@ -7,7 +7,7 @@ Candidate features beyond v1. **v1 shipped 2026-07-12** (see `IMPLEMENTATION.md`
 The gap that motivated this list: the explorer should always make explicit *which* KGCS it is exploring.
 
 - ~~**v1 (in scope)**: static header label — "kgcs-spec 1.0.0 (frozen) · built by kgcs-pipeline".~~ ✅ **Shipped in v1** (probe confirmed no build-metadata node exists in the graph).
-- **Dynamic version detection**: `kgcs-pipeline` writes a build-metadata node at load time (spec version, build timestamp, source dataset snapshots: NVD feed date, ATT&CK/CWE/CAPEC catalog versions); the explorer reads and displays it, and can warn when the build is stale. *Depends on: kgcs-pipeline.*
+- **Dynamic version detection**: `kgcs-pipeline` writes a `BuildMetadata` node at load time (`specVersion`, `buildTimestamp`, `pipelineCommit`, `sourceSnapshots`: NVD feed date, ATT&CK/CWE/CAPEC/KEV/EPSS catalog versions; spec module `build-metadata-v1.0.owl`, tag v1.1.0); the explorer reads and displays it, and can warn when the build is stale. *Pipeline side exists; the explorer does not read it yet. Depends on: explorer only.*
 - **Version picker at startup**: initial configuration screen asking which KGCS to explore (e.g. v1.0 baseline vs a future KGCS 2.0 build, or dev/pre/pro environments), remembered in `localStorage`; the rest of the UI carries the selected version as a persistent header badge. *Depends on: one MCP endpoint per database, or database parameter support in kgcs-neo4j.*
 
 ## Update control plane
@@ -38,8 +38,8 @@ The portal stays strictly read-only towards the graph — loads are `kgcs-pipeli
 
 ## Needs upstream (kgcs-spec 2.0 / kgcs-pipeline)
 
-- **KGCS 2.0 overlays**: KEV flag, EPSS score and percentile, SSVC decision points on entity cards; new rankings (top CVE by EPSS, KEV coverage per platform). *Depends on: KGCS 2.0 deltas landing in spec and pipeline.*
-- **VEX-aware views**: filter affected configurations by VEX statements. *Same dependency.*
+- **Decision-layer overlays**: KEV flag, EPSS score and percentile, SSVC decision points on entity cards; new rankings (top CVE by EPSS, KEV coverage per platform). The decision leaves (`KevEntry`, `EpssScore`, `SsvcDecision`, edges `HAS_KEV_ENTRY`, `HAS_EPSS`, `HAS_SSVC`) shipped in kgcs-spec 1.2.0 and the pipeline loads them (build `kgcs-2026-11`: 1,765 / 398,784 / 210,258 leaves). *Depends on: explorer work and a graph built at spec ≥ 1.2.0; no 2.0 needed.*
+- **VEX-aware views**: filter affected configurations by VEX statements. *Depends on: KGCS 2.0 deltas landing in spec and pipeline (VEX is not mapped in spec 1.2).*
 - **Scheduled digest**: weekly Cowork scheduled task that snapshots global stats and reports deltas (new CVEs loaded, growth per layer) — most useful once the pipeline reloads regularly.
 
 ## Needs kgcs-server
