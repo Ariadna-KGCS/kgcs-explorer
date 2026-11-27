@@ -1,7 +1,7 @@
 # Contributing to kgcs-explorer
 
-Thanks for looking at KGCS. This repo is in **private preview** (launched
-2026-07-27) — expect things to move.
+Thanks for looking at KGCS. This repo has been public since 2026-07-27 — expect
+things to move.
 
 ## What this repo actually is
 
@@ -43,8 +43,8 @@ happened, and — if it's a query/data issue — the entity ID involved (e.g.
 - Not a build pipeline — there's no bundler/framework here, deliberately. Keep
   changes to the single-file artifact unless you're proposing a structural change
   (open an issue for that first).
-- Not connected to a shared/hosted graph — every private-preview user runs their own
-  local Neo4j; there's no shared instance to file data issues against.
+- Not connected to a shared/hosted graph — everyone runs their own local Neo4j;
+  there's no shared instance to file data issues against.
 
 ## Windows note
 

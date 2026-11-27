@@ -44,4 +44,4 @@ Explorer v1 was built against a graph produced by [`kgcs-pipeline`](../kgcs-pipe
 
 Post-MVP UX (same session): per-section counts on entity cards, per-layer schema zoom (internal nodes + internal relationships), light/dark switch.
 
-**Public since 2026-07-27** (private preview launch); independent `gitleaks` scan clean (6 commits, no leaks).
+**Public since 2026-07-27**; independent `gitleaks` scan clean (6 commits, no leaks).
